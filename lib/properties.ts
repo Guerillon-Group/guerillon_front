@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import { resolveImageUrl } from './utils'
 
 export type PropertyType =
@@ -230,28 +231,14 @@ export function apiPropertyToListing(p: any): Listing {
 }
 
 export async function getListingAsync(slug: string): Promise<Listing | undefined> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://backr.test/api/v1'
-  const candidates = Array.from(new Set([
-    apiUrl,
-    'http://127.0.0.1:8000/api/v1',
-    'http://localhost:8000/api/v1',
-  ]))
-
-  for (const url of candidates) {
-    try {
-      const res = await fetch(`${url}/properties/${slug}`, { cache: 'no-store' })
-      if (res.ok) {
-        const json = await res.json()
-        if (json.data) {
-          return apiPropertyToListing(json.data)
-        }
-      }
-    } catch (e) {
-      // try next candidate
-    }
+  try {
+    const res = await fetch(`${API_URL}/properties/${encodeURIComponent(slug)}`, { cache: 'no-store' })
+    if (!res.ok) return undefined
+    const json = await res.json()
+    return json.data ? apiPropertyToListing(json.data) : undefined
+  } catch {
+    return undefined
   }
-
-  return undefined
 }
 
 export function formatPrice(listing: Pick<Listing, 'price' | 'period'>) {

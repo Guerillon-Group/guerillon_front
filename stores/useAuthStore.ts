@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { User } from '../types/auth.types';
 import { getToken, removeToken, setToken } from '../utils/token.utils';
 import { authService } from '../services/auth.service';
+import { UNAUTHORIZED_EVENT } from '../lib/config';
 
 interface AuthState {
   user: User | null;
@@ -112,3 +113,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 }));
+
+// Session expirée ou révoquée (401 renvoyé par l'API) : on vide l'état local.
+// Les pages protégées affichent alors automatiquement l'écran de connexion.
+if (typeof window !== 'undefined') {
+  window.addEventListener(UNAUTHORIZED_EVENT, () => {
+    if (useAuthStore.getState().isAuthenticated) {
+      useAuthStore.getState().clearAuth();
+    }
+  });
+}

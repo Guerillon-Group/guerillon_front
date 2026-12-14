@@ -1,7 +1,6 @@
 import axios from 'axios';
 import { getToken, removeToken } from '../utils/token.utils';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://backr.test/api/v1';
+import { API_URL, UNAUTHORIZED_EVENT } from '../lib/config';
 
 export const apiClient = axios.create({
   baseURL: API_URL,
@@ -30,8 +29,9 @@ apiClient.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       removeToken();
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        // Optionnel : redirection vers login ou notification de déconnexion
+      // Prévient le store d'authentification (évite un import circulaire store ↔ client API)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
       }
     }
     return Promise.reject(error);

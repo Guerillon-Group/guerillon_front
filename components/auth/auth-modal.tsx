@@ -87,23 +87,13 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
       })
       client.requestAccessToken()
     } else {
-      // Prompt d'intégration pour test / fallback si Client ID non configuré
-      const testToken = prompt(
-        "Veuillez saisir votre token Google OAuth pour tester l'authentification (ou configurez NEXT_PUBLIC_GOOGLE_CLIENT_ID dans .env) :"
+      setErrorMessage(
+        clientId
+          ? 'Le service Google est en cours de chargement. Réessayez dans un instant.'
+          : 'La connexion avec Google est momentanément indisponible.'
       )
-      if (testToken) {
-        try {
-          await googleLoginMutation(testToken)
-          setStep('success')
-          setTimeout(() => {
-            onOpenChange(false)
-            setStep('input')
-          }, 1500)
-        } catch (err: any) {
-          setErrorMessage(err?.message || 'Erreur lors de la validation du token Google.')
-        }
-      } else {
-        setErrorMessage('La configuration Google OAuth (NEXT_PUBLIC_GOOGLE_CLIENT_ID) est requise.')
+      if (!clientId && process.env.NODE_ENV !== 'production') {
+        console.warn('NEXT_PUBLIC_GOOGLE_CLIENT_ID est manquant : la connexion Google est désactivée.')
       }
     }
   }
