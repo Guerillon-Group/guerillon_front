@@ -35,7 +35,7 @@ import {
   type Transaction,
 } from '@/lib/filters'
 import { apiPropertyToListing, formatPrice, type Listing } from '@/lib/properties'
-import { cn } from '@/lib/utils'
+import { cn, formatLocation } from '@/lib/utils'
 import { propertyService } from '@/services/property.service'
 
 const types = ['Tout', 'Appartement', 'Villa', 'Maison', 'Terrain', 'Bureau'] as const
@@ -96,12 +96,20 @@ export function MapExplorer() {
           ? 'À vendre'
           : 'Tout'
     const maxPriceParam = searchParams.get('maxPrice') || searchParams.get('priceMax')
+    const minPriceParam = searchParams.get('minPrice') || searchParams.get('priceMin')
+    const cityParam = searchParams.get('city')?.trim()
+    const typeParam = searchParams.get('type')?.trim()
 
     setFilters((prev) => {
       const updated = { ...prev, transaction: transactionParam }
       if (maxPriceParam && !isNaN(Number(maxPriceParam))) {
         updated.priceMax = Number(maxPriceParam)
       }
+      if (minPriceParam && !isNaN(Number(minPriceParam))) {
+        updated.priceMin = Number(minPriceParam)
+      }
+      if (cityParam) updated.cities = [cityParam]
+      if (typeParam) updated.types = [typeParam as Listing['type']]
       return updated
     })
   }, [searchParams])
@@ -565,13 +573,15 @@ function HorizontalPropertyCard({
           {/* Top Row: Subtitle & Rating */}
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="truncate font-medium">
-              {safeText(listing.type, 'Appartement')} à {safeText(listing.district, 'Centre-Ville')}, {safeText(listing.city, 'Goma')}
+              {safeText(listing.type, 'Bien')} · {formatLocation(safeText(listing.district), safeText(listing.city))}
             </span>
-            <div className="flex items-center gap-1 shrink-0 font-semibold text-foreground">
-              <Star className="size-3.5 fill-amber-400 text-amber-400" />
-              <span>{listing.rating ? listing.rating.toFixed(1) : '4.9'}</span>
-              <span className="text-muted-foreground">({listing.reviews || 24})</span>
-            </div>
+            {typeof listing.rating === 'number' && !isNaN(listing.rating) && (
+              <div className="flex items-center gap-1 shrink-0 font-semibold text-foreground">
+                <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                <span>{listing.rating.toFixed(1)}</span>
+                <span className="text-muted-foreground">({Number(listing.reviews) || 0})</span>
+              </div>
+            )}
           </div>
 
           {/* Title */}
@@ -647,7 +657,7 @@ function ActiveCard({ listing, onClose }: { listing: Listing; onClose: () => voi
         <div className="min-w-0">
           <p className="truncate text-xs font-bold text-foreground">{safeText(listing.title, 'Bien Immobilier')}</p>
           <p className="truncate text-[11px] text-muted-foreground mt-0.5">
-            {safeText(listing.district, 'Centre-Ville')}, {safeText(listing.city, 'Goma')}
+            {formatLocation(safeText(listing.district), safeText(listing.city))}
           </p>
         </div>
         <div className="flex items-end justify-between gap-2 mt-2">

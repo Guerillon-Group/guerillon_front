@@ -79,10 +79,12 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
 
           <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground border-t border-border/40 pt-2">
             <span>Prix hors frais de notaire</span>
-            <span className="flex items-center gap-1 font-semibold text-foreground">
-              <Star className="size-3.5 fill-amber-400 text-amber-400" />
-              {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')} ({listing.reviews || 24} avis)
-            </span>
+            {typeof listing.rating === 'number' && !isNaN(listing.rating) && (
+              <span className="flex items-center gap-1 font-semibold text-foreground">
+                <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                {listing.rating.toFixed(1)} ({Number(listing.reviews) || 0} avis)
+              </span>
+            )}
           </div>
         </div>
 

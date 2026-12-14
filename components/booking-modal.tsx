@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 
 import { formatPrice, type Listing } from '@/lib/properties'
-import { cn } from '@/lib/utils'
+import { cn, formatLocation, localDateString } from '@/lib/utils'
 import { bookingService } from '@/services/booking.service'
 import { useAuthStore } from '@/stores/useAuthStore'
 import type { BookingData, PriceBreakdown } from '@/types/booking.types'
@@ -73,9 +73,9 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
   const [authError, setAuthError] = useState(false)
 
   // Input states
-  const todayStr = new Date().toISOString().split('T')[0]
-  const defaultCheckIn = new Date(Date.now() + 86400000).toISOString().split('T')[0]
-  const defaultCheckOut = new Date(Date.now() + 86400000 * 4).toISOString().split('T')[0]
+  const todayStr = localDateString()
+  const defaultCheckIn = localDateString(1)
+  const defaultCheckOut = localDateString(4)
 
   const [checkInDate, setCheckInDate] = useState(defaultCheckIn)
   const [checkOutDate, setCheckOutDate] = useState(defaultCheckOut)
@@ -151,13 +151,13 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
         setErrorMessage(res.message || 'Le logement n\'est pas disponible pour ces dates.')
       }
     } catch (err: any) {
+      // Sans confirmation de disponibilité, on ne laisse pas l'utilisateur continuer.
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise (Erreur HTTP 401) : Veuillez vous connecter à votre compte pour réserver ce logement.')
+        setErrorMessage('Authentification requise : veuillez vous connecter à votre compte pour réserver ce logement.')
       } else {
-        console.warn('Check availability endpoint error:', err)
+        setErrorMessage(getApiErrorMessage(err, 'Impossible de vérifier la disponibilité pour le moment. Réessayez dans un instant.'))
       }
-      await handleCalculatePrice()
     } finally {
       setLoading(false)
     }
@@ -178,54 +178,22 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
 
       if (res.success && res.data) {
         setPriceBreakdown(res.data)
+        setStep('price')
       } else {
-        fallbackPriceBreakdown()
+        setPriceBreakdown(null)
+        setErrorMessage('Le montant de la réservation n\'a pas pu être calculé. Réessayez dans un instant.')
       }
-      setStep('price')
     } catch (err: any) {
+      setPriceBreakdown(null)
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise (Erreur HTTP 401) : Veuillez vous connecter à votre compte pour réserver ce logement.')
+        setErrorMessage('Authentification requise : veuillez vous connecter à votre compte pour réserver ce logement.')
       } else {
-        console.warn('Calculate price fallback:', err)
+        setErrorMessage(getApiErrorMessage(err, 'Le montant de la réservation n\'a pas pu être calculé.'))
       }
-      fallbackPriceBreakdown()
-      setStep('price')
     } finally {
       setLoading(false)
     }
-  }
-
-  const fallbackPriceBreakdown = () => {
-    const start = new Date(checkInDate)
-    const end = new Date(checkOutDate)
-    const nightCount = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)))
-    const basePrice = listing.price || 100
-    const nightsTotal = nightCount * basePrice
-    const cleaningFee = 30
-    const securityDeposit = 150
-    const extraGuestFee = guestCount > 2 ? (guestCount - 2) * 20 : 0
-    const subtotal = nightsTotal + cleaningFee + extraGuestFee
-    const serviceFee = Math.round(subtotal * 0.05 * 100) / 100
-    const totalPrice = subtotal + serviceFee
-
-    setPriceBreakdown({
-      night_count: nightCount,
-      base_price_per_night: basePrice,
-      daily_breakdown: Array.from({ length: nightCount }).map((_, i) => {
-        const d = new Date(start)
-        d.setDate(d.getDate() + i)
-        return { date: d.toISOString().split('T')[0], price: basePrice, is_custom: false }
-      }),
-      nights_total: nightsTotal,
-      cleaning_fee: cleaningFee,
-      security_deposit: securityDeposit,
-      extra_guest_fee: extraGuestFee,
-      subtotal,
-      service_fee: serviceFee,
-      total_price: totalPrice,
-      currency_id: listing.currency || 'USD',
-    })
   }
 
   // 3. Create Pending Booking
@@ -247,8 +215,25 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
     // }
 
     const bookingRef = `BK-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
-    const totalPrice = priceBreakdown ? priceBreakdown.total_price : listing.price
-    const resolvedOwnerId = listing.ownerId || listing.agentId || user?.id
+    if (!priceBreakdown) {
+      setErrorMessage('Le montant de la réservation doit être calculé avant de continuer.')
+      setLoading(false)
+      return
+    }
+
+    const resolvedOwnerId = listing.ownerId || listing.agentId
+    if (!resolvedOwnerId) {
+      setErrorMessage('Impossible de réserver ce bien : aucun propriétaire ou agent n\'y est associé.')
+      setLoading(false)
+      return
+    }
+    if (resolvedOwnerId === user?.id) {
+      setErrorMessage('Vous ne pouvez pas réserver votre propre bien.')
+      setLoading(false)
+      return
+    }
+
+    const totalPrice = priceBreakdown.total_price
 
     try {
       const res = await bookingService.createBooking({
@@ -406,9 +391,9 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                 <Calendar className="relative size-5 text-[#f6d79b]" />
               </div>
               <div>
-                <p className="text-xs font-semibold tracking-[0.16em] text-[#f6d79b] uppercase">Réservation à {listing.city || 'Goma'}</p>
+                <p className="text-xs font-semibold tracking-[0.16em] text-[#f6d79b] uppercase">Réservation{listing.city ? ` à ${listing.city}` : ''}</p>
                 <h3 className="mt-1 font-display text-xl font-bold tracking-tight">Votre séjour, en toute clarté.</h3>
-                <p className="mt-1 flex items-center gap-1.5 text-xs text-white/65"><MapPin className="size-3.5" /> {listing.district}, {listing.city}</p>
+                <p className="mt-1 flex items-center gap-1.5 text-xs text-white/65"><MapPin className="size-3.5" /> {formatLocation(listing.district, listing.city)}</p>
               </div>
             </div>
             {variant === 'page' ? (
@@ -529,7 +514,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                 </div>
                 <div className="min-w-0">
                   <h4 className="font-display text-base font-bold text-foreground truncate">{listing.title}</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">{listing.district}, {listing.city}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{formatLocation(listing.district, listing.city)}</p>
                   <p className="mt-2 text-sm font-bold text-[#16381e]">{formatPrice(listing)} <span className="text-xs font-medium text-muted-foreground">/ nuit</span></p>
                 </div>
               </div>

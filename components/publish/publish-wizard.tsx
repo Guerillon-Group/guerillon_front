@@ -28,6 +28,9 @@ export function PublishWizard() {
   const last = step === steps.length - 1
 
   const { createProperty, uploadImages, loading: isSubmitting, error: apiSubmitError } = usePropertyMutations()
+  // Bien déjà créé côté serveur : en cas de nouvel essai, on ne renvoie que les photos.
+  const [createdPropertyId, setCreatedPropertyId] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
   async function next() {
     if (errors.length > 0) {
@@ -37,49 +40,66 @@ export function PublishWizard() {
     setShowErrors(false)
     if (last) {
       setState('sending')
+      setUploadError(null)
+      let propertyId = createdPropertyId
       try {
-        const createdProperty = await createProperty({
-          title: draft.title || `Propriété à ${draft.city}`,
-          description: draft.description,
-          property_type_id: draft.property_type_id,
-          property_category_id: draft.property_category_id,
-          transaction_type: draft.status === 'À vendre' ? 'sale' : 'rent',
-          price: Number(draft.price) || 0,
-          currency: draft.currency || 'USD',
-          currency_id: draft.currency_id,
-          surface_area: Number(draft.surface) || undefined,
-          area: Number(draft.surface) || undefined,
-          bedrooms: Number(draft.beds) || undefined,
-          bathrooms: Number(draft.baths) || undefined,
-          living_rooms: Number(draft.living_rooms) || undefined,
-          kitchens: Number(draft.kitchens) || undefined,
-          garages: Number(draft.garages) || undefined,
-          country_id: draft.country_id,
-          province_id: draft.province_id,
-          city_id: draft.city_id,
-          address: draft.address || draft.district || draft.city,
-          city: draft.city,
-          district: draft.district,
-          neighborhood: draft.district,
-          postal_code: draft.postal_code || undefined,
-          latitude: draft.lat,
-          longitude: draft.lng,
-          status: 'available',
-        })
+        if (!propertyId) {
+          const createdProperty = await createProperty({
+            title: draft.title || `Propriété à ${draft.city}`,
+            description: draft.description,
+            property_type_id: draft.property_type_id,
+            property_category_id: draft.property_category_id,
+            transaction_type: draft.status === 'À vendre' ? 'sale' : 'rent',
+            price: Number(draft.price) || 0,
+            currency: draft.currency || 'USD',
+            currency_id: draft.currency_id,
+            surface_area: Number(draft.surface) || undefined,
+            area: Number(draft.surface) || undefined,
+            bedrooms: Number(draft.beds) || undefined,
+            bathrooms: Number(draft.baths) || undefined,
+            living_rooms: Number(draft.living_rooms) || undefined,
+            kitchens: Number(draft.kitchens) || undefined,
+            garages: Number(draft.garages) || undefined,
+            country_id: draft.country_id,
+            province_id: draft.province_id,
+            city_id: draft.city_id,
+            address: draft.address || draft.district || draft.city,
+            city: draft.city,
+            district: draft.district,
+            neighborhood: draft.district,
+            postal_code: draft.postal_code || undefined,
+            latitude: draft.lat,
+            longitude: draft.lng,
+            status: 'available',
+          })
+          propertyId = createdProperty?.id ? String(createdProperty.id) : null
+          setCreatedPropertyId(propertyId)
+        }
+      } catch {
+        // Le message d'erreur de création est exposé par usePropertyMutations (apiSubmitError).
+        setState('editing')
+        return
+      }
 
-        if (createdProperty?.id && draft.photos && draft.photos.length > 0) {
+      try {
+        if (propertyId && draft.photos && draft.photos.length > 0) {
           const filesToUpload = draft.photos
             .map((p) => p.file)
             .filter((f): f is File => f instanceof File)
 
           if (filesToUpload.length > 0) {
-            await uploadImages(createdProperty.id, filesToUpload)
+            await uploadImages(propertyId, filesToUpload)
           }
         }
 
+        setCreatedPropertyId(null)
         setState('sent')
         window.scrollTo({ top: 0, behavior: 'smooth' })
-      } catch (err) {
+      } catch (err: any) {
+        setUploadError(
+          (err?.response?.data?.message || err?.message || 'Échec de l\'envoi des photos.') +
+            ' Votre annonce est enregistrée : cliquez à nouveau sur Publier pour renvoyer uniquement les photos.'
+        )
         setState('editing')
       }
       return
@@ -98,6 +118,8 @@ export function PublishWizard() {
     return <Sent draft={draft} onRestart={() => {
       setDraft(emptyDraft)
       setStep(0)
+      setCreatedPropertyId(null)
+      setUploadError(null)
       setState('editing')
     }} />
   }
@@ -113,7 +135,13 @@ export function PublishWizard() {
         {step === 3 && <StepPhotos draft={draft} update={update} />}
         {step === 4 && <StepReview draft={draft} update={update} errors={showErrors ? errors : []} />}
 
-        {apiSubmitError && (
+        {uploadError && (
+          <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive font-semibold">
+            {uploadError}
+          </div>
+        )}
+
+        {apiSubmitError && !uploadError && (
           <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive font-semibold">
             {apiSubmitError}
           </div>

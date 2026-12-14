@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { BadgeCheck, Bath, BedDouble, Heart, Maximize, MapPin } from 'lucide-react'
 
 import { formatPrice, type Listing } from '@/lib/properties'
-import { cn, resolveImageUrl } from '@/lib/utils'
+import { cn, formatLocation, resolveImageUrl } from '@/lib/utils'
 
 function safeStr(val: any, fallback: string = ''): string {
   if (typeof val === 'string') return val
@@ -17,15 +17,16 @@ function safeStr(val: any, fallback: string = ''): string {
 export function ListingCard({ listing, priority = false }: { listing: Listing; priority?: boolean }) {
   const [saved, setSaved] = useState(false)
   const titleStr = safeStr(listing.title, 'Bien Immobilier')
-  const cityStr = safeStr(listing.city, 'Goma')
-  const districtStr = safeStr(listing.district, 'Centre-Ville')
+  const cityStr = safeStr(listing.city)
+  const districtStr = safeStr(listing.district)
+  const locationStr = formatLocation(districtStr, cityStr)
 
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-transform duration-300 ease-out hover:-translate-y-1">
       <div className="relative aspect-[4/3] overflow-hidden">
         <Image
           src={resolveImageUrl(listing.image)}
-          alt={`${titleStr} à ${districtStr}, ${cityStr}`}
+          alt={`${titleStr} — ${locationStr}`}
           fill
           sizes="(max-width: 768px) 100vw, 33vw"
           priority={priority}
@@ -66,7 +67,7 @@ export function ListingCard({ listing, priority = false }: { listing: Listing; p
             <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
               <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">
-                {districtStr}, {cityStr}
+                {locationStr}
               </span>
             </p>
           </div>

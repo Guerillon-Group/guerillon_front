@@ -31,6 +31,7 @@ import { ShareModal } from '@/components/share-modal'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { apiPropertyToListing, formatPrice, getListingAsync } from '@/lib/properties'
+import { formatLocation } from '@/lib/utils'
 import { propertyService } from '@/services/property.service'
 
 export const dynamic = 'force-dynamic'
@@ -50,22 +51,16 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
-const ratingBreakdowns = [
-  { label: 'Propreté', score: '5.0', icon: Sparkles },
-  { label: 'Exactitude', score: '5.0', icon: ShieldCheck },
-  { label: 'Arrivée / Visite', score: '5.0', icon: KeyRound },
-  { label: 'Communication', score: '5.0', icon: MessageSquare },
-  { label: 'Emplacement', score: '5.0', icon: MapPin },
-  { label: 'Rapport qualité/prix', score: '5.0', icon: Flame },
-]
-
 export default async function ListingPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const listing = await getListingAsync(slug)
   if (!listing) notFound()
 
+  const hasRating = typeof listing.rating === 'number' && !isNaN(listing.rating)
+  const reviewCount = Number(listing.reviews) || 0
+
   let suggestions: any[] = []
-  try {
+  if (listing.city) try {
     const similarRes = await propertyService.getProperties({ city: listing.city, per_page: 4 })
     const raw = similarRes.data?.data || []
     suggestions = raw
@@ -157,7 +152,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               Emplacement
             </a>
             <a href="#avis" className="transition-colors hover:text-foreground">
-              Avis ({listing.reviews})
+              Avis ({reviewCount})
             </a>
           </nav>
           <div className="flex items-center gap-4">
@@ -213,18 +208,24 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               {listing.title}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-              <span className="flex items-center gap-1 font-medium text-foreground">
-                <Star className="size-4 fill-amber-400 text-amber-400" />
-                {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')}
-              </span>
-              <span>·</span>
-              <a href="#avis" className="font-semibold text-foreground underline underline-offset-4">
-                {listing.reviews || 24} avis
-              </a>
+              {hasRating ? (
+                <>
+                  <span className="flex items-center gap-1 font-medium text-foreground">
+                    <Star className="size-4 fill-amber-400 text-amber-400" />
+                    {(listing.rating as number).toFixed(1)}
+                  </span>
+                  <span>·</span>
+                  <a href="#avis" className="font-semibold text-foreground underline underline-offset-4">
+                    {reviewCount} avis
+                  </a>
+                </>
+              ) : (
+                <span>Pas encore d&apos;avis</span>
+              )}
               <span>·</span>
               <p className="flex items-center gap-1">
                 <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {listing.district}, {listing.city}
+                {formatLocation(listing.district, listing.city)}
               </p>
             </div>
           </div>
@@ -346,7 +347,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
             <section id="emplacement" className="scroll-mt-24 border-t border-border/80 pt-8">
               <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">Où vous serez</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                {listing.district}, {listing.city} — Emplacement exact transmis après validation de visite.
+                {formatLocation(listing.district, listing.city)} — Emplacement exact transmis après validation de visite.
               </p>
               <div className="relative mt-5 h-[380px] overflow-hidden rounded-3xl border border-border shadow-md">
                 <MapCanvas
@@ -370,36 +371,28 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
 
         {/* Section Avis "Favori des visiteurs" */}
         <section id="avis" className="mt-16 scroll-mt-24 border-t border-border pt-12">
-          <div className="flex flex-col items-center text-center">
-            <div className="relative inline-flex items-center justify-center">
+          {hasRating ? (
+            <div className="flex flex-col items-center text-center">
               <span className="font-display text-6xl font-extrabold tracking-tight text-foreground md:text-7xl">
-                {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')}
+                {(listing.rating as number).toFixed(1)}
               </span>
-            </div>
-            <div className="mt-2 flex items-center gap-1 text-amber-400">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="size-5 fill-amber-400" />
-              ))}
-            </div>
-            <h3 className="mt-3 font-display text-2xl font-bold text-foreground">Favori des visiteurs</h3>
-            <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Ce bien fait partie des logements les mieux notés pour sa propreté, son emplacement et son niveau d&apos;équipement.
-            </p>
-          </div>
-
-          <div className="mt-10 grid grid-cols-2 gap-6 border-y border-border py-8 sm:grid-cols-3 lg:grid-cols-6">
-            {ratingBreakdowns.map((item) => (
-              <div key={item.label} className="flex flex-col items-center text-center">
-                <span className="text-xs font-semibold text-muted-foreground">{item.label}</span>
-                <span className="mt-1 text-base font-bold text-foreground">{item.score}</span>
-                <item.icon className="mt-2 size-5 text-muted-foreground/70" />
+              <div className="mt-2 flex items-center gap-1" aria-label={`Note de ${(listing.rating as number).toFixed(1)} sur 5`}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <Star
+                    key={n}
+                    className={n <= Math.round(listing.rating as number) ? 'size-5 fill-amber-400 text-amber-400' : 'size-5 text-muted-foreground/40'}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
-
-          <div className="mt-8 text-center p-8 rounded-3xl border border-dashed border-border bg-card/20">
-            <p className="text-sm font-medium text-muted-foreground">Aucun avis publié directement pour le moment.</p>
-          </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Basée sur {reviewCount} avis
+              </p>
+            </div>
+          ) : (
+            <div className="text-center p-8 rounded-3xl border border-dashed border-border bg-card/20">
+              <p className="text-sm font-medium text-muted-foreground">Aucun avis publié pour le moment.</p>
+            </div>
+          )}
         </section>
 
         {/* Biens comparables */}

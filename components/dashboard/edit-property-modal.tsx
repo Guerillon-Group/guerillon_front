@@ -20,14 +20,14 @@ export function EditPropertyModal({
 }: EditPropertyModalProps) {
   const [formData, setFormData] = useState({
     title: '',
-    price: 0,
+    price: '',
     transaction_type: 'rent',
     status: 'published',
     city: '',
     neighborhood: '',
-    bedrooms: 0,
-    bathrooms: 0,
-    surface_area: 0,
+    bedrooms: '',
+    bathrooms: '',
+    surface_area: '',
     description: '',
   })
 
@@ -40,14 +40,14 @@ export function EditPropertyModal({
       const getStr = (val: any) => (typeof val === 'object' && val ? val.name || val.title || '' : String(val || ''))
       setFormData({
         title: getStr(property.title),
-        price: property.price || 0,
+        price: property.price != null ? String(property.price) : '',
         transaction_type: property.transaction_type === 'rent' || property.transaction_type === 'Louer' ? 'rent' : 'sale',
         status: property.status || 'published',
         city: getStr(property.city),
         neighborhood: getStr(property.neighborhood || property.district),
-        bedrooms: property.bedrooms || 0,
-        bathrooms: property.bathrooms || 0,
-        surface_area: property.surface_area || 0,
+        bedrooms: property.bedrooms != null ? String(property.bedrooms) : '',
+        bathrooms: property.bathrooms != null ? String(property.bathrooms) : '',
+        surface_area: property.surface_area != null ? String(property.surface_area) : '',
         description: property.description || '',
       })
       setError(null)
@@ -63,18 +63,27 @@ export function EditPropertyModal({
     setError(null)
     setSuccess(null)
 
+    // Un champ vidé n'est pas envoyé (au lieu d'être enregistré à 0).
+    const toNumber = (value: string) => (value.trim() === '' ? undefined : Number(value))
+    const price = toNumber(formData.price)
+    if (price === undefined || isNaN(price) || price <= 0) {
+      setError('Veuillez indiquer un prix supérieur à 0.')
+      setLoading(false)
+      return
+    }
+
     try {
       const res = await propertyService.updateProperty(property.id, {
         title: formData.title,
-        price: Number(formData.price),
+        price,
         transaction_type: formData.transaction_type,
         status: formData.status,
         city: formData.city,
         neighborhood: formData.neighborhood,
         district: formData.neighborhood,
-        bedrooms: Number(formData.bedrooms),
-        bathrooms: Number(formData.bathrooms),
-        surface_area: Number(formData.surface_area),
+        bedrooms: toNumber(formData.bedrooms),
+        bathrooms: toNumber(formData.bathrooms),
+        surface_area: toNumber(formData.surface_area),
         description: formData.description,
       })
 
@@ -159,7 +168,7 @@ export function EditPropertyModal({
                 min="0"
                 required
                 value={formData.price}
-                onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                 className="w-full rounded-xl border border-border bg-gray-50/50 px-3.5 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-[#16381e] focus:bg-white"
               />
             </div>
@@ -236,7 +245,7 @@ export function EditPropertyModal({
                 type="number"
                 min="0"
                 value={formData.bedrooms}
-                onChange={(e) => setFormData({ ...formData, bedrooms: Number(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, bedrooms: e.target.value })}
                 className="w-full rounded-xl border border-border bg-gray-50/50 px-3 py-2 text-sm font-medium text-foreground outline-none focus:border-[#16381e] focus:bg-white"
               />
             </div>
@@ -249,7 +258,7 @@ export function EditPropertyModal({
                 type="number"
                 min="0"
                 value={formData.bathrooms}
-                onChange={(e) => setFormData({ ...formData, bathrooms: Number(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, bathrooms: e.target.value })}
                 className="w-full rounded-xl border border-border bg-gray-50/50 px-3 py-2 text-sm font-medium text-foreground outline-none focus:border-[#16381e] focus:bg-white"
               />
             </div>
@@ -262,7 +271,7 @@ export function EditPropertyModal({
                 type="number"
                 min="0"
                 value={formData.surface_area}
-                onChange={(e) => setFormData({ ...formData, surface_area: Number(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, surface_area: e.target.value })}
                 className="w-full rounded-xl border border-border bg-gray-50/50 px-3 py-2 text-sm font-medium text-foreground outline-none focus:border-[#16381e] focus:bg-white"
               />
             </div>

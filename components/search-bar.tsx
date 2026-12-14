@@ -1,31 +1,46 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Building2, MapPin, DollarSign, Search, Sparkles } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { cities, propertyTypes } from '@/lib/properties'
+import { propertyTypes } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 
-const budgets = ['Tous budgets', '< 100 000 $', '100 – 250 000 $', '250 – 500 000 $', '> 500 000 $']
+const ALL_CITIES = 'Toutes les villes'
+const ALL_TYPES = 'Tous les types'
+const cities = [ALL_CITIES, 'Goma', 'Bukavu', 'Kinshasa', 'Lubumbashi']
+
+/** Chaque budget correspond à une fourchette de prix transmise à la carte. */
+const budgets: { label: string; min?: number; max?: number }[] = [
+  { label: 'Tous budgets' },
+  { label: '< 100 000 $', max: 100000 },
+  { label: '100 – 250 000 $', min: 100000, max: 250000 },
+  { label: '250 – 500 000 $', min: 250000, max: 500000 },
+  { label: '> 500 000 $', min: 500000, max: 100000000 },
+]
 
 export function SearchBar() {
   const router = useRouter()
-  const [city, setCity] = useState<string>('Goma')
-  const [type, setType] = useState<string>('Appartement')
-  const [budget, setBudget] = useState<string>(budgets[0])
+  const [city, setCity] = useState<string>(ALL_CITIES)
+  const [type, setType] = useState<string>(ALL_TYPES)
+  const [budget, setBudget] = useState<string>(budgets[0].label)
   const [activeField, setActiveField] = useState<string | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isSubmitting, startTransition] = useTransition()
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        setIsSubmitting(true)
-        setTimeout(() => {
-          router.push('/carte')
-        }, 300)
+        const query = new URLSearchParams()
+        if (city !== ALL_CITIES) query.set('city', city)
+        if (type !== ALL_TYPES) query.set('type', type)
+        const range = budgets.find((b) => b.label === budget)
+        if (range?.min != null) query.set('minPrice', String(range.min))
+        if (range?.max != null) query.set('maxPrice', String(range.max))
+        const queryString = query.toString()
+        startTransition(() => router.push(queryString ? `/carte?${queryString}` : '/carte'))
       }}
       className={cn(
         'relative flex w-full flex-col gap-2 rounded-3xl border border-border/80 bg-background/95 p-2 shadow-lg backdrop-blur-xl transition-all duration-300 hover:border-foreground/30 hover:shadow-xl md:flex-row md:items-center md:rounded-full md:p-2',
@@ -67,7 +82,7 @@ export function SearchBar() {
           onChange={(e) => setType(e.target.value)}
           className="w-full cursor-pointer appearance-none bg-transparent text-sm font-bold text-foreground outline-none transition-colors"
         >
-          {propertyTypes.map((t) => (
+          {[ALL_TYPES, ...propertyTypes].map((t) => (
             <option key={t} value={t} className="bg-popover text-popover-foreground">
               {t}
             </option>
@@ -90,8 +105,8 @@ export function SearchBar() {
           className="w-full cursor-pointer appearance-none bg-transparent text-sm font-bold text-foreground outline-none transition-colors"
         >
           {budgets.map((b) => (
-            <option key={b} value={b} className="bg-popover text-popover-foreground">
-              {b}
+            <option key={b.label} value={b.label} className="bg-popover text-popover-foreground">
+              {b.label}
             </option>
           ))}
         </select>
@@ -100,6 +115,8 @@ export function SearchBar() {
       {/* Bouton de recherche animé */}
       <Button
         type="submit"
+        disabled={isSubmitting}
+        aria-busy={isSubmitting}
         className={cn(
           'group relative h-12 shrink-0 overflow-hidden gap-2.5 rounded-full px-7 font-bold text-sm shadow-md transition-all duration-300 active:scale-95 md:ml-1',
           isSubmitting ? 'scale-95 opacity-90' : 'hover:scale-[1.03] hover:shadow-lg',

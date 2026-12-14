@@ -141,8 +141,8 @@ export function apiPropertyToListing(p: any): Listing {
       title: 'Propriété Immobilière',
       slug: 'propriete',
       description: '',
-      city: 'Goma',
-      district: 'Centre-Ville',
+      city: '',
+      district: '',
       price: 0,
       image: '/placeholder.svg',
       gallery: ['/placeholder.svg'],
@@ -157,10 +157,10 @@ export function apiPropertyToListing(p: any): Listing {
       verified: false,
       agent: {
         name: 'Agent MBIYO',
-        role: 'Agent certifié',
+        role: '',
         avatar: '/images/agent-portrait.png',
-        agency: 'MBIYO Real Estate',
-        responseTime: 'Répond en ~1 h',
+        agency: '',
+        responseTime: '',
       },
     }
   }
@@ -180,13 +180,15 @@ export function apiPropertyToListing(p: any): Listing {
   const rawGallery = p.images?.map((img: any) => img.url) || [rawCover]
   const gallery = rawGallery.map((imgUrl: string) => resolveImageUrl(imgUrl))
 
-  const transactionType = p.transaction_type === 'rent' || p.transaction_type === 'Louer' ? 'rent' : 'sale'
+  // Seules les valeurs de vente explicites basculent en « À vendre » ; le reste est traité comme une location.
+  const saleValues = ['sale', 'Acheter', 'Vendre', 'À vendre']
+  const transactionType = saleValues.includes(p.transaction_type) ? 'sale' : 'rent'
   const status = transactionType === 'rent' ? 'À louer' : 'À vendre'
   const period = transactionType === 'rent' ? 'mois' : undefined
 
   const typeName = extractString(p.type || p.property_type, 'Appartement')
-  const cityName = extractString(p.city_rel || p.city, 'Goma') || 'Goma'
-  const districtName = extractString(p.district || p.neighborhood, 'Centre-Ville') || 'Centre-Ville'
+  const cityName = extractString(p.city_rel || p.city)
+  const districtName = extractString(p.district || p.neighborhood)
   const currencyName = extractString(p.currency_rel || p.currency, 'USD') || 'USD'
 
   return {
@@ -222,10 +224,10 @@ export function apiPropertyToListing(p: any): Listing {
     lng: p.longitude ? Number(p.longitude) : (p.lng ? Number(p.lng) : undefined),
     agent: {
       name: extractString(p.agent?.name || p.owner?.name, 'Agent MBIYO'),
-      role: extractString(p.agent?.role, 'Agent certifié'),
+      role: extractString(p.agent?.role),
       avatar: resolveImageUrl(p.agent?.avatar || p.owner?.avatar || '/images/agent-portrait.png'),
-      agency: extractString(p.agency?.name, 'MBIYO Real Estate'),
-      responseTime: extractString(p.agent?.response_time, 'Répond en ~1 h'),
+      agency: extractString(p.agency?.name),
+      responseTime: extractString(p.agent?.response_time),
     },
   }
 }

@@ -24,7 +24,7 @@ import { AuthModal } from '@/components/auth/auth-modal'
 import { BookingLottieIcon } from '@/components/booking-lottie-icon'
 import { Button } from '@/components/ui/button'
 import { formatPrice, type Listing } from '@/lib/properties'
-import { cn } from '@/lib/utils'
+import { cn, formatLocation, localDateString } from '@/lib/utils'
 import { propertySaleService } from '@/services/property-sale.service'
 import { useAuthStore } from '@/stores/useAuthStore'
 import type { PropertySaleData } from '@/types/property-sale.types'
@@ -70,9 +70,9 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
   const [authError, setAuthError] = useState(false)
 
   // Dates & Offre
-  const todayStr = new Date().toISOString().split('T')[0]
-  const defaultOptionDate = new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0]
-  const defaultClosingDate = new Date(Date.now() + 86400000 * 30).toISOString().split('T')[0]
+  const todayStr = localDateString()
+  const defaultOptionDate = localDateString(3)
+  const defaultClosingDate = localDateString(30)
 
   const [optionDate, setOptionDate] = useState(defaultOptionDate)
   const [offerPrice, setOfferPrice] = useState<number>(listing.price || 0)
@@ -106,7 +106,17 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
     setErrorMessage(null)
 
     const saleRef = `ACH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
-    const resolvedOwnerId = listing.ownerId || listing.agentId || user?.id
+    const resolvedOwnerId = listing.ownerId || listing.agentId
+    if (!resolvedOwnerId) {
+      setErrorMessage('Impossible de soumettre une offre : aucun propriétaire ou agent n\'est associé à ce bien.')
+      setLoading(false)
+      return
+    }
+    if (resolvedOwnerId === user?.id) {
+      setErrorMessage('Vous ne pouvez pas faire une offre sur votre propre bien.')
+      setLoading(false)
+      return
+    }
 
     try {
       const res = await propertySaleService.createSale({
@@ -211,7 +221,7 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
                   Formuler votre offre d&apos;achat
                 </h3>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-white/65">
-                  <MapPin className="size-3.5" /> {listing.district}, {listing.city}
+                  <MapPin className="size-3.5" /> {formatLocation(listing.district, listing.city)}
                 </p>
               </div>
             </div>

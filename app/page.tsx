@@ -13,6 +13,9 @@ import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { propertyService } from '@/services/property.service'
 
+// Régénère la page (et la sélection de biens) au plus toutes les 5 minutes.
+export const revalidate = 300
+
 const locationPromises = [
   { icon: ShieldCheck, label: 'Annonces contrôlées' },
   { icon: MapPin, label: 'Quartiers vérifiés' },

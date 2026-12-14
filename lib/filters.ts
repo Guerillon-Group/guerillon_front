@@ -124,7 +124,10 @@ export function applyFilters(pool: Listing[], f: Filters) {
   return pool.filter((l) => {
     if (f.transaction !== 'Tout' && l.status !== f.transaction) return false
     if (f.types.length > 0 && !f.types.includes(l.type)) return false
-    if (f.cities.length > 0 && !f.cities.includes(l.city)) return false
+    if (f.cities.length > 0) {
+      const city = (l.city || '').toLocaleLowerCase('fr-FR')
+      if (!f.cities.some((c) => c.toLocaleLowerCase('fr-FR') === city)) return false
+    }
 
     if (priceTouched) {
       // en mode « Tout », le curseur ne s'applique qu'aux biens à vendre

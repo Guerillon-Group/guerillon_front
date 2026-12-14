@@ -169,7 +169,6 @@ export function DashboardView() {
   const [activeRole, setActiveRole] = useState<UserRole>('agent')
   const [selectedTab, setSelectedTab] = useState<'apercu' | 'biens' | 'kyc' | 'activites'>('apercu')
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null)
-  const [payoutRequested, setPayoutRequested] = useState<boolean>(false)
 
   useEffect(() => {
     initializeAuth()
@@ -490,7 +489,7 @@ export function DashboardView() {
                         {activeRole === 'acheteur' ? 'Budget Pré-approuvé' : 'Solde Disponible'}
                       </span>
                       <p className="mt-1.5 font-display text-xl font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.available_balance || apiSummary?.financialOverview?.preapproved_budget || '$12,450.00'}
+                        {apiSummary?.financialOverview?.available_balance || apiSummary?.financialOverview?.preapproved_budget || '—'}
                       </p>
                       <span className="mt-1 block text-[10px] font-medium text-muted-foreground">Prêt pour transfert</span>
                     </div>
@@ -500,7 +499,7 @@ export function DashboardView() {
                         {activeRole === 'acheteur' ? 'Acomptes Engagés' : 'En Attente de Validation'}
                       </span>
                       <p className="mt-1.5 font-display text-xl font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.pending_payouts || apiSummary?.financialOverview?.committed_deposits || '$3,200.00'}
+                        {apiSummary?.financialOverview?.pending_payouts || apiSummary?.financialOverview?.committed_deposits || '—'}
                       </p>
                       <span className="mt-1 block text-[10px] text-muted-foreground">Validation sous 48h</span>
                     </div>
@@ -510,7 +509,7 @@ export function DashboardView() {
                         Prochain Virement
                       </span>
                       <p className="mt-1.5 text-sm font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.next_payout_date || '25 Septembre 2026'}
+                        {apiSummary?.financialOverview?.next_payout_date || 'Aucun virement prévu'}
                       </p>
                       <span className="mt-1 block text-[10px] text-muted-foreground">RIB Certifié MBIYO</span>
                     </div>
@@ -521,17 +520,15 @@ export function DashboardView() {
                   <span className="text-xs text-muted-foreground">
                     Séquestre notarié & garanties de paiement intégrés
                   </span>
+                  {/* Aucune API de virement n'existe encore : le bouton reste désactivé. */}
                   <Button
                     type="button"
-                    onClick={() => {
-                      setPayoutRequested(true)
-                      setTimeout(() => setPayoutRequested(false), 3000)
-                    }}
-                    disabled={payoutRequested}
-                    className="gap-2 rounded-xl bg-[#16381e] text-white hover:bg-[#16381e]/90 text-xs font-bold"
+                    disabled
+                    title="Les demandes de virement seront bientôt disponibles."
+                    className="gap-2 rounded-xl bg-[#16381e] text-white text-xs font-bold"
                   >
                     <CreditCard className="size-4" />
-                    {payoutRequested ? 'Demande envoyée !' : 'Demander un Virement'}
+                    Virement — bientôt disponible
                   </Button>
                 </div>
               </div>
@@ -542,15 +539,17 @@ export function DashboardView() {
                   <div className="flex items-center justify-between border-b border-border/60 pb-3">
                     <h3 className="font-display text-base font-bold text-[#16381e]">Démarches à Traiter</h3>
                     <span className="flex size-6 items-center justify-center rounded-full bg-[#16381e]/10 text-xs font-bold text-[#16381e]">
-                      {apiSummary?.pendingTasks?.length || 2}
+                      {apiSummary?.pendingTasks?.length || 0}
                     </span>
                   </div>
 
                   <div className="mt-4 flex flex-col gap-3">
-                    {(apiSummary?.pendingTasks || [
-                      { id: 't1', title: 'Vérification Titre Foncier N° 4092', type: 'kyc', priority: 'high', dueDate: '18 Sept 2026' },
-                      { id: 't2', title: 'Confirmation RIB pour virement', type: 'bank', priority: 'medium', dueDate: '20 Sept 2026' },
-                    ]).map((task) => (
+                    {!apiSummary?.pendingTasks?.length && (
+                      <p className="rounded-2xl border border-dashed border-border/60 p-4 text-center text-xs text-muted-foreground">
+                        Aucune démarche en attente.
+                      </p>
+                    )}
+                    {(apiSummary?.pendingTasks || []).map((task) => (
                       <div key={task.id} className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-[#f9faf8] p-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#16381e]">{task.title}</span>
