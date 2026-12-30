@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Building2,
-  Calendar,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -18,9 +17,6 @@ import {
   Eye,
   FileCheck,
   FileText,
-  Filter,
-  Heart,
-  Home,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -42,6 +38,8 @@ import { OwnerKycPanel } from '@/components/dashboard/owner-kyc-panel'
 import { EditPropertyModal } from './edit-property-modal'
 import { useDashboardSummary } from '@/mutations/useDashboardMutations'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useSavedHydration, useSavedStore } from '@/stores/useSavedStore'
+import { ownerService } from '@/services/owner.service'
 import { propertyService } from '@/services/property.service'
 import { Property } from '@/types/property.types'
 
@@ -54,73 +52,24 @@ type RoleConfig = {
   badge: string
   avatar: string
   name: string
-  metrics: {
-    title: string
-    value: string
-    change: string
-    trend: 'up' | 'down' | 'neutral'
-    icon: any
-  }[]
-  chartData: { label: string; value: number; secondary: number }[]
-  activities: {
-    id: string
-    title: string
-    time: string
-    type: 'view' | 'offer' | 'message' | 'verification'
-    details: string
-    status?: string
-    amount?: string
-  }[]
 }
 
 const roleData: Record<UserRole, RoleConfig> = {
   agent: {
     id: 'agent',
     label: 'Agent Immo MBIYO',
-    subtitle: 'Compte Agent Certifié',
-    badge: 'Agent Certifié',
+    subtitle: 'Compte Agent',
+    badge: 'Agent',
     avatar: '/images/placeholder-user.jpg',
     name: 'Agent MBIYO',
-    metrics: [
-      { title: 'Vues Totales', value: '0', change: '0% ce mois', trend: 'neutral', icon: Eye },
-      { title: 'Biens en Mandat', value: '0 Bien', change: '0 Exclusivité', trend: 'neutral', icon: Building2 },
-      { title: 'Demandes & Prospect', value: '0 Contact', change: '0 cette semaine', trend: 'neutral', icon: MessageSquare },
-      { title: 'Commissions Est.', value: '$0', change: '0% vs Q1', trend: 'neutral', icon: Wallet },
-    ],
-    chartData: [
-      { label: 'Lun', value: 0, secondary: 0 },
-      { label: 'Mar', value: 0, secondary: 0 },
-      { label: 'Mer', value: 0, secondary: 0 },
-      { label: 'Jeu', value: 0, secondary: 0 },
-      { label: 'Ven', value: 0, secondary: 0 },
-      { label: 'Sam', value: 0, secondary: 0 },
-      { label: 'Dim', value: 0, secondary: 0 },
-    ],
-    activities: [],
   },
   proprietaire: {
     id: 'proprietaire',
     label: 'Propriétaire Bailleur',
     subtitle: 'Compte Propriétaire Privé',
-    badge: 'Propriétaire Vérifié',
+    badge: 'Propriétaire',
     avatar: '/images/placeholder-user.jpg',
     name: 'Propriétaire',
-    metrics: [
-      { title: 'Biens en Ligne', value: '0 Propriété', change: '0% Titrés', trend: 'neutral', icon: Home },
-      { title: 'Consultations', value: '0 Vue', change: '0% ce mois', trend: 'neutral', icon: Eye },
-      { title: 'Demandes de Visite', value: '0 Visite', change: '0 en attente', trend: 'neutral', icon: Calendar },
-      { title: 'Valeur Estimée', value: '$0', change: 'Patrimoine MBIYO', trend: 'neutral', icon: ShieldCheck },
-    ],
-    chartData: [
-      { label: 'Lun', value: 0, secondary: 0 },
-      { label: 'Mar', value: 0, secondary: 0 },
-      { label: 'Mer', value: 0, secondary: 0 },
-      { label: 'Jeu', value: 0, secondary: 0 },
-      { label: 'Ven', value: 0, secondary: 0 },
-      { label: 'Sam', value: 0, secondary: 0 },
-      { label: 'Dim', value: 0, secondary: 0 },
-    ],
-    activities: [],
   },
   acheteur: {
     id: 'acheteur',
@@ -129,21 +78,6 @@ const roleData: Record<UserRole, RoleConfig> = {
     badge: 'Investisseur',
     avatar: '/images/placeholder-user.jpg',
     name: 'Acheteur',
-    metrics: [
-      { title: 'Biens Sauvegardés', value: '0 Favori', change: '0 Baisse de prix', trend: 'neutral', icon: Heart },
-      { title: 'Offres Soumises', value: '0 Offre', change: 'Aucune offre', trend: 'neutral', icon: FileText },
-      { title: 'Alertes Recherche', value: '0 Critère', change: '—', trend: 'neutral', icon: Filter },
-      { title: 'Budget Envisagé', value: '$0', change: 'Non défini', trend: 'neutral', icon: Wallet },
-    ],
-    chartData: [
-      { label: 'Jan', value: 0, secondary: 0 },
-      { label: 'Fév', value: 0, secondary: 0 },
-      { label: 'Mar', value: 0, secondary: 0 },
-      { label: 'Avr', value: 0, secondary: 0 },
-      { label: 'Mai', value: 0, secondary: 0 },
-      { label: 'Juin', value: 0, secondary: 0 },
-    ],
-    activities: [],
   },
 }
 
@@ -169,7 +103,9 @@ export function DashboardView() {
   const [activeRole, setActiveRole] = useState<UserRole>('agent')
   const [selectedTab, setSelectedTab] = useState<'apercu' | 'biens' | 'kyc' | 'activites'>('apercu')
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null)
-  const [payoutRequested, setPayoutRequested] = useState<boolean>(false)
+  const [payoutRequested, setPayoutRequested] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
+  const favorites = useSavedStore((state) => state.favorites)
+  useSavedHydration()
 
   useEffect(() => {
     initializeAuth()
@@ -192,20 +128,32 @@ export function DashboardView() {
   const [loadingProperties, setLoadingProperties] = useState<boolean>(false)
   const [editingProperty, setEditingProperty] = useState<Property | null>(null)
 
+  const lastLoad = useRef(0)
+
+  // Acheteur : ses favoris. Agent et propriétaire : les biens qui leur sont rattachés.
+  const fetchProperties = async (): Promise<Property[]> => {
+    if (activeRole === 'acheteur') {
+      const results = await Promise.allSettled(favorites.map((slug) => propertyService.getProperty(slug)))
+      return results.flatMap((r) => (r.status === 'fulfilled' && r.value.data ? [r.value.data] : []))
+    }
+    const res = await propertyService.getProperties({ my_properties: true, per_page: 100 })
+    return (res.data?.data ?? []).filter(
+      (p) => user?.id && [p.owner_id, p.agent_id, p.created_by].includes(user.id),
+    )
+  }
+
   const loadUserProperties = () => {
+    const load = ++lastLoad.current
     setLoadingProperties(true)
-    propertyService
-      .getProperties({ my_properties: true })
-      .then((res) => {
-        if (res.data?.data) {
-          setUserProperties(res.data.data)
-        }
+    fetchProperties()
+      .then((items) => {
+        if (load === lastLoad.current) setUserProperties(items)
       })
       .catch((err) => {
         console.warn('Failed to load user properties:', err)
       })
       .finally(() => {
-        setLoadingProperties(false)
+        if (load === lastLoad.current) setLoadingProperties(false)
       })
   }
 
@@ -213,9 +161,9 @@ export function DashboardView() {
     if (selectedTab === 'biens') {
       loadUserProperties()
     }
-  }, [selectedTab, user?.id])
+  }, [selectedTab, user?.id, activeRole, favorites])
 
-  const { data: apiSummary, loading: summaryLoading } = useDashboardSummary(activeRole)
+  const { data: apiSummary, loading: summaryLoading, error: summaryError, refresh } = useDashboardSummary(activeRole)
   const current = roleData[activeRole]
 
   // User Header Bindings
@@ -230,7 +178,7 @@ export function DashboardView() {
     ? user.role === 'owner' || user.role === 'proprietaire'
       ? 'Propriétaire'
       : user.role === 'agency' || user.role === 'agent'
-        ? 'Agent Certifié'
+        ? 'Agent'
         : 'Membre MBIYO'
     : current.badge
 
@@ -241,7 +189,7 @@ export function DashboardView() {
     { id: 'activites', label: 'Journal d\'activité' },
   ]
 
-  const rawMetrics = apiSummary?.metrics || current.metrics
+  const rawMetrics = apiSummary?.metrics ?? []
   const displayMetrics = rawMetrics.map((m) => {
     let IconComponent = Eye
     const titleLower = m.title.toLowerCase()
@@ -259,9 +207,38 @@ export function DashboardView() {
     }
   })
 
-  const chartPoints = apiSummary?.chartData || current.chartData
+  const { pending_documents: pendingDocuments = 0, pending_requests: pendingRequests = 0 } = apiSummary?.quickStats ?? {}
+  const pendingTasks: { id: string; title: string; priority?: string; dueDate?: string }[] =
+    apiSummary?.pendingTasks ?? [
+      ...(pendingDocuments > 0 ? [{ id: 'documents', title: `${pendingDocuments} document(s) en cours de vérification` }] : []),
+      ...(pendingRequests > 0 ? [{ id: 'requests', title: `${pendingRequests} demande(s) en attente de réponse` }] : []),
+    ]
+  const finance = apiSummary?.financialOverview
+  const financeRows = [
+    { label: 'Gains totaux', value: finance?.total_earnings },
+    { label: 'Revenus de location', value: finance?.rent_revenue },
+    { label: 'Revenus de vente', value: finance?.sales_revenue },
+  ].filter((row) => row.value)
+
+  // Le virement est traité par l'équipe : on enregistre une vraie demande côté API.
+  const requestPayout = async () => {
+    if (!user?.id) return
+    setPayoutRequested('sending')
+    try {
+      await ownerService.createOwnerRequest({
+        owner_id: user.id,
+        type: 'withdrawal',
+        subject: 'Demande de virement',
+        message: 'Demande de virement du solde disponible, envoyée depuis le tableau de bord.',
+      })
+      setPayoutRequested('sent')
+    } catch {
+      setPayoutRequested('error')
+    }
+  }
+  const chartPoints = apiSummary?.chartData ?? []
   const chartMaxValue = Math.max(...chartPoints.map((d) => d.value), 1)
-  const activitiesList = apiSummary?.recentActivities || current.activities
+  const activitiesList = apiSummary?.recentActivities ?? []
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#f9faf8]">
@@ -422,16 +399,25 @@ export function DashboardView() {
 
                 <Button
                   type="button"
-                  onClick={() => alert('Téléchargement du rapport de synthèse PDF en cours...')}
+                  onClick={() => window.print()}
                   size="sm"
                   variant="ghost"
                   className="gap-1.5 rounded-xl text-muted-foreground hover:text-foreground text-xs font-semibold"
                 >
                   <Download className="size-3.5" />
-                  Exporter Synthèse PDF
+                  Imprimer / Enregistrer en PDF
                 </Button>
               </div>
             </div>
+
+            {summaryError && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
+                {summaryError}
+                <Button type="button" size="sm" variant="outline" onClick={refresh}>
+                  Réessayer
+                </Button>
+              </div>
+            )}
 
             {/* Grille des 4 indicateurs clés */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -484,56 +470,37 @@ export function DashboardView() {
                     </span>
                   </div>
 
-                  <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                    <div className="rounded-2xl border border-border/60 bg-[#f9faf8] p-4">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        {activeRole === 'acheteur' ? 'Budget Pré-approuvé' : 'Solde Disponible'}
-                      </span>
-                      <p className="mt-1.5 font-display text-xl font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.available_balance || apiSummary?.financialOverview?.preapproved_budget || '$12,450.00'}
-                      </p>
-                      <span className="mt-1 block text-[10px] font-medium text-muted-foreground">Prêt pour transfert</span>
+                  {financeRows.length > 0 ? (
+                    <div className="mt-6 grid gap-4 sm:grid-cols-3">
+                      {financeRows.map((row) => (
+                        <div key={row.label} className="rounded-2xl border border-border/60 bg-[#f9faf8] p-4">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            {row.label}
+                          </span>
+                          <p className="mt-1.5 font-display text-xl font-bold text-[#16381e]">{row.value}</p>
+                        </div>
+                      ))}
                     </div>
-
-                    <div className="rounded-2xl border border-border/60 bg-[#f9faf8] p-4">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        {activeRole === 'acheteur' ? 'Acomptes Engagés' : 'En Attente de Validation'}
-                      </span>
-                      <p className="mt-1.5 font-display text-xl font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.pending_payouts || apiSummary?.financialOverview?.committed_deposits || '$3,200.00'}
-                      </p>
-                      <span className="mt-1 block text-[10px] text-muted-foreground">Validation sous 48h</span>
-                    </div>
-
-                    <div className="rounded-2xl border border-border/60 bg-[#f9faf8] p-4">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Prochain Virement
-                      </span>
-                      <p className="mt-1.5 text-sm font-bold text-[#16381e]">
-                        {apiSummary?.financialOverview?.next_payout_date || '25 Septembre 2026'}
-                      </p>
-                      <span className="mt-1 block text-[10px] text-muted-foreground">RIB Certifié MBIYO</span>
-                    </div>
-                  </div>
+                  ) : (
+                    <p className="mt-6 text-xs text-muted-foreground">Aucune donnée financière disponible.</p>
+                  )}
                 </div>
 
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
-                  <span className="text-xs text-muted-foreground">
-                    Séquestre notarié & garanties de paiement intégrés
+                {activeRole !== 'acheteur' && <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+                  <span role="status" className="text-xs text-muted-foreground">
+                    {payoutRequested === 'error' && 'La demande n’a pas pu être envoyée. Réessayez.'}
+                    {payoutRequested === 'sent' && 'Demande enregistrée. Notre équipe vous répondra.'}
                   </span>
                   <Button
                     type="button"
-                    onClick={() => {
-                      setPayoutRequested(true)
-                      setTimeout(() => setPayoutRequested(false), 3000)
-                    }}
-                    disabled={payoutRequested}
+                    onClick={requestPayout}
+                    disabled={payoutRequested === 'sending' || payoutRequested === 'sent'}
                     className="gap-2 rounded-xl bg-[#16381e] text-white hover:bg-[#16381e]/90 text-xs font-bold"
                   >
                     <CreditCard className="size-4" />
-                    {payoutRequested ? 'Demande envoyée !' : 'Demander un Virement'}
+                    {payoutRequested === 'sending' ? 'Envoi...' : payoutRequested === 'sent' ? 'Demande envoyée' : 'Demander un Virement'}
                   </Button>
-                </div>
+                </div>}
               </div>
 
               {/* Carte Actions et Démarches Requises */}
@@ -542,15 +509,15 @@ export function DashboardView() {
                   <div className="flex items-center justify-between border-b border-border/60 pb-3">
                     <h3 className="font-display text-base font-bold text-[#16381e]">Démarches à Traiter</h3>
                     <span className="flex size-6 items-center justify-center rounded-full bg-[#16381e]/10 text-xs font-bold text-[#16381e]">
-                      {apiSummary?.pendingTasks?.length || 2}
+                      {pendingTasks.length}
                     </span>
                   </div>
 
                   <div className="mt-4 flex flex-col gap-3">
-                    {(apiSummary?.pendingTasks || [
-                      { id: 't1', title: 'Vérification Titre Foncier N° 4092', type: 'kyc', priority: 'high', dueDate: '18 Sept 2026' },
-                      { id: 't2', title: 'Confirmation RIB pour virement', type: 'bank', priority: 'medium', dueDate: '20 Sept 2026' },
-                    ]).map((task) => (
+                    {pendingTasks.length === 0 && (
+                      <p className="text-xs text-muted-foreground">Aucune démarche en attente.</p>
+                    )}
+                    {pendingTasks.map((task) => (
                       <div key={task.id} className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-[#f9faf8] p-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#16381e]">{task.title}</span>
@@ -563,7 +530,7 @@ export function DashboardView() {
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-1">
                           <span className="flex items-center gap-1">
-                            <Clock className="size-3 text-[#16381e]" /> Échéance : {task.dueDate}
+                            {task.dueDate && <><Clock className="size-3 text-[#16381e]" /> Échéance : {task.dueDate}</>}
                           </span>
                           <button
                             type="button"
@@ -591,7 +558,7 @@ export function DashboardView() {
             </div>
 
             {/* Graphique d'Activité minimaliste (Vert & Champagne Gold très subtil) */}
-            <div className="rounded-3xl border border-border/80 bg-white p-6 shadow-xs md:p-8">
+            {chartPoints.length > 1 && <div className="rounded-3xl border border-border/80 bg-white p-6 shadow-xs md:p-8">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="font-display text-lg font-bold tracking-tight text-[#16381e]">
@@ -704,7 +671,7 @@ export function DashboardView() {
                   ))}
                 </div>
               </div>
-            </div>
+            </div>}
 
             {/* Liste de l'activité récente */}
             <div className="rounded-3xl border border-border/80 bg-white p-6 shadow-xs">
@@ -716,6 +683,9 @@ export function DashboardView() {
               </div>
 
               <div className="mt-4 flex flex-col divide-y divide-border/50">
+                {activitiesList.length === 0 && (
+                  <p className="py-4 text-xs text-muted-foreground">Aucune activité récente.</p>
+                )}
                 {activitiesList.map((act) => (
                   <div key={act.id} className="flex items-start justify-between gap-4 py-4 first:pt-2 last:pb-2">
                     <div className="flex items-start gap-3.5">
@@ -757,7 +727,7 @@ export function DashboardView() {
                   {activeRole === 'agent' ? 'Biens gérés par mon compte' : activeRole === 'proprietaire' ? 'Mes Biens Immobiliers' : 'Biens Enregistrés'}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  {user ? `Biens rattachés à ${user.name}` : 'Vos propriétés publiées et vérifiées MBIYO'}
+                  {activeRole === 'acheteur' ? 'Vos favoris, conservés sur cet appareil' : user ? `Biens rattachés à ${user.name}` : 'Vos propriétés publiées et vérifiées MBIYO'}
                 </p>
               </div>
               <Button
@@ -798,7 +768,7 @@ export function DashboardView() {
                           className="object-cover transition-transform duration-500 group-hover:scale-105"
                         />
                         <div className="absolute top-3 right-3 rounded-full bg-[#16381e] px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                          {item.is_verified ? 'Certifié MBIYO' : item.status === 'published' ? 'En ligne' : 'En révision'}
+                          {item.verified ? 'Vérifié' : ['available', 'published'].includes(item.status) ? 'En ligne' : 'En révision'}
                         </div>
                       </div>
                       <div className="flex flex-col gap-2 p-5">
@@ -842,7 +812,9 @@ export function DashboardView() {
                   Aucun bien enregistré
                 </h4>
                 <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Vous n'avez pas encore de biens enregistrés dans votre portefeuille. Publiez votre premier bien pour le gérer ici.
+                  {activeRole === 'acheteur'
+                    ? 'Ajoutez des biens à vos favoris depuis la carte pour les retrouver ici.'
+                    : 'Vous n’avez pas encore de biens enregistrés dans votre portefeuille. Publiez votre premier bien pour le gérer ici.'}
                 </p>
                 <Button
                   nativeButton={false}
@@ -871,15 +843,14 @@ export function DashboardView() {
             <h3 className="font-display text-lg font-bold text-[#16381e]">Historique des Actions</h3>
             <p className="text-xs text-muted-foreground mt-1">Tracé des visites, offres et vérifications de titres.</p>
             <div className="mt-6 flex flex-col gap-3">
-              {[
-                { time: 'Aujourd\'hui 14:20', text: 'Mise à jour des coordonnées cadastrales pour la Villa Katindo.' },
-                { time: 'Hier 11:05', text: 'Validation du titre foncier N° 8902-SK par l\'équipe juridique MBIYO.' },
-                { time: '08 Août 09:30', text: 'Visite guidée virtuelle enregistrée par 3 acheteurs internationaux.' },
-              ].map((log, i) => (
-                <div key={i} className="flex items-center gap-4 rounded-xl border border-border/60 p-4 bg-[#f9faf8]">
+              {activitiesList.length === 0 && (
+                <p className="text-xs text-muted-foreground">Aucune activité enregistrée.</p>
+              )}
+              {activitiesList.map((log) => (
+                <div key={log.id} className="flex items-center gap-4 rounded-xl border border-border/60 p-4 bg-[#f9faf8]">
                   <CheckCircle2 className="size-5 shrink-0 text-[#16381e]" />
                   <div className="flex-1 text-xs">
-                    <span className="font-bold text-[#16381e]">{log.time}</span> — {log.text}
+                    <span className="font-bold text-[#16381e]">{log.time}</span> — {log.title}
                   </div>
                 </div>
               ))}

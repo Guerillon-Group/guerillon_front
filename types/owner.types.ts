@@ -16,6 +16,7 @@ export interface OwnerProfile {
 }
 
 export interface CreateOwnerProfilePayload {
+  user_id?: string
   company_name?: string
   tax_number?: string
   id_card_number?: string
@@ -53,6 +54,7 @@ export interface OwnerBankAccount {
 }
 
 export interface CreateOwnerBankAccountPayload {
+  owner_id?: string
   bank_name: string
   account_name: string
   account_number: string
@@ -73,6 +75,7 @@ export interface OwnerRequest {
 }
 
 export interface CreateOwnerRequestPayload {
+  owner_id?: string
   type: string
   subject: string
   message: string

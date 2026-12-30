@@ -144,7 +144,23 @@ export default function PropertyMap({
     tileLayerRef.current = tileLayer
     mapRef.current = map
 
+    // Sur mobile, la carte est créée masquée : Leaflet doit être prévenu quand elle apparaît.
+    let hidden = containerRef.current.clientWidth === 0
+    const observer = new ResizeObserver(([entry]) => {
+      const nowHidden = entry.contentRect.width === 0
+      if (!nowHidden) {
+        map.invalidateSize({ animate: false })
+        const positions = [...positionsRef.current.values()]
+        if (hidden && fitOnChange && positions.length > 0) {
+          map.fitBounds(L.latLngBounds(positions), { padding: [60, 60], maxZoom: 14, animate: false })
+        }
+      }
+      hidden = nowHidden
+    })
+    observer.observe(containerRef.current)
+
     return () => {
+      observer.disconnect()
       map.remove()
       mapRef.current = null
       tileLayerRef.current = null

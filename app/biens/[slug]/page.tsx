@@ -11,18 +11,15 @@ import {
   Check,
   ChevronRight,
   FileText,
-  Flame,
   Home,
   KeyRound,
   MapPin,
   Maximize,
-  MessageSquare,
   ShieldCheck,
-  Sparkles,
   Star,
-  Zap,
 } from 'lucide-react'
 
+import { FavoriteButton } from '@/components/favorite-button'
 import { ListingCard } from '@/components/listing-card'
 import { ListingGallery } from '@/components/listing-gallery'
 import { MapCanvas } from '@/components/map/map-canvas'
@@ -30,7 +27,7 @@ import { PropertyReservationWidget } from '@/components/property-reservation-wid
 import { ShareModal } from '@/components/share-modal'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
-import { apiPropertyToListing, formatPrice, getListingAsync } from '@/lib/properties'
+import { apiPropertyToListing, formatPrice, getListingAsync, hasReviews, listingReference } from '@/lib/properties'
 import { propertyService } from '@/services/property.service'
 
 export const dynamic = 'force-dynamic'
@@ -50,15 +47,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
-const ratingBreakdowns = [
-  { label: 'Propreté', score: '5.0', icon: Sparkles },
-  { label: 'Exactitude', score: '5.0', icon: ShieldCheck },
-  { label: 'Arrivée / Visite', score: '5.0', icon: KeyRound },
-  { label: 'Communication', score: '5.0', icon: MessageSquare },
-  { label: 'Emplacement', score: '5.0', icon: MapPin },
-  { label: 'Rapport qualité/prix', score: '5.0', icon: Flame },
-]
-
 export default async function ListingPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const listing = await getListingAsync(slug)
@@ -66,33 +54,32 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
 
   let suggestions: any[] = []
   try {
-    const similarRes = await propertyService.getProperties({ city: listing.city, per_page: 4 })
+    const similarRes = await propertyService.getProperties({ city: listing.city, per_page: 5 })
     const raw = similarRes.data?.data || []
     suggestions = raw
       .map(apiPropertyToListing)
       .filter((l) => l.slug !== listing.slug && l.id !== listing.id)
-      .slice(0, 3)
+      .slice(0, 4)
   } catch (e) {
     suggestions = []
   }
 
+  const reviewed = hasReviews(listing) ? { rating: listing.rating, reviews: listing.reviews } : null
+  const constructionYear = listing.year || listing.constructionYear
+
   // Spécifications formatées en grille (Inspiré du design Kia/Car detail)
   const specificationsGrid = [
-    {
-      icon: Calendar,
-      label: 'Année de construction',
-      value: listing.year || listing.constructionYear || '2023',
-    },
+    ...(constructionYear
+      ? [{ icon: Calendar, label: 'Année de construction', value: constructionYear }]
+      : []),
     {
       icon: FileText,
       label: 'Référence du dossier',
-      value: `MB-${listing.id?.slice(0, 6).toUpperCase() || '84920'}`,
+      value: listingReference(listing),
     },
-    {
-      icon: ShieldCheck,
-      label: 'Garantie & Titre',
-      value: 'Titre Foncier vérifié',
-    },
+    ...(listing.verified
+      ? [{ icon: ShieldCheck, label: 'Garantie & Titre', value: 'Titre vérifié' }]
+      : []),
     {
       icon: KeyRound,
       label: 'Type de transaction',
@@ -106,7 +93,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
     {
       icon: Maximize,
       label: 'Surface habitable',
-      value: `${listing.surface} m²`,
+      value: listing.surface > 0 ? `${listing.surface} m²` : 'Non spécifié',
     },
     {
       icon: BedDouble,
@@ -117,11 +104,6 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
       icon: Bath,
       label: 'Salles de bain',
       value: listing.baths > 0 ? `${listing.baths} sdb` : 'Non spécifié',
-    },
-    {
-      icon: Zap,
-      label: 'Énergie & Confort',
-      value: 'Électricité 24/7 + Solaire',
     },
   ]
 
@@ -141,7 +123,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
       <SiteHeader />
 
       {/* Mini Navigation Sticky */}
-      <div className="sticky top-0 z-30 hidden border-b border-border/80 bg-background/95 backdrop-blur-md md:block">
+      <div className="sticky top-20 z-30 hidden border-b border-border/80 bg-background/95 backdrop-blur-md md:block">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between px-6 py-3">
           <nav className="flex items-center gap-8 text-sm font-medium text-muted-foreground">
             <a href="#photos" className="transition-colors hover:text-foreground">
@@ -157,13 +139,12 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               Emplacement
             </a>
             <a href="#avis" className="transition-colors hover:text-foreground">
-              Avis ({listing.reviews})
+              Avis ({reviewed?.reviews ?? 0})
             </a>
           </nav>
           <div className="flex items-center gap-4">
             <div className="text-right">
               <span className="text-sm font-bold text-foreground">{formatPrice(listing)}</span>
-              <span className="text-xs text-muted-foreground"> {listing.period ? `/ ${listing.period}` : ''}</span>
             </div>
             <a
               href="#reserver"
@@ -213,14 +194,20 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               {listing.title}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-              <span className="flex items-center gap-1 font-medium text-foreground">
-                <Star className="size-4 fill-amber-400 text-amber-400" />
-                {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')}
-              </span>
-              <span>·</span>
-              <a href="#avis" className="font-semibold text-foreground underline underline-offset-4">
-                {listing.reviews || 24} avis
-              </a>
+              {reviewed ? (
+                <>
+                  <span className="flex items-center gap-1 font-medium text-foreground">
+                    <Star className="size-4 fill-amber-400 text-amber-400" />
+                    {reviewed.rating.toFixed(1)}
+                  </span>
+                  <span>·</span>
+                  <a href="#avis" className="font-semibold text-foreground underline underline-offset-4">
+                    {reviewed.reviews} avis
+                  </a>
+                </>
+              ) : (
+                <span>Aucun avis</span>
+              )}
               <span>·</span>
               <p className="flex items-center gap-1">
                 <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -234,22 +221,24 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               <p className="font-display text-2xl font-bold tracking-tight text-foreground md:text-3xl">
                 {formatPrice(listing)}
               </p>
-              {listing.period && <p className="text-xs text-muted-foreground">Par {listing.period}</p>}
             </div>
-            <ShareModal listing={listing} />
+            <div className="flex items-center gap-2">
+              <ShareModal listing={listing} />
+              <FavoriteButton slug={listing.slug} className="border border-border" />
+            </div>
           </div>
         </div>
 
-        {/* Layout Principal : Galerie & Contenu Détaillé (Gauche) + Sidebar Réservation Sticky (Droite) */}
-        <div className="mt-6 grid gap-8 lg:grid-cols-[1.5fr_1fr] items-start">
-          <div className="flex flex-col gap-10 min-w-0">
-            {/* Galerie Photos */}
-            <section id="photos" className="scroll-mt-24">
-              <ListingGallery images={listing.gallery} title={listing.title} />
-            </section>
+        {/* Galerie Photos, sur toute la largeur */}
+        <section id="photos" className="mt-6 scroll-mt-40">
+          <ListingGallery images={listing.gallery} title={listing.title} />
+        </section>
 
+        {/* Layout Principal : Contenu Détaillé (Gauche) + Sidebar Réservation Sticky (Droite) */}
+        <div className="mt-10 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:gap-16 items-start">
+          <div className="flex flex-col gap-10 min-w-0">
             {/* Section Spécifications (Style Grille de cartes blanches avec icônes) */}
-            <section id="specifications" className="scroll-mt-24">
+            <section id="specifications" className="scroll-mt-40">
               <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
                 Spécifications
               </h2>
@@ -283,7 +272,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
             </section>
 
             {/* Section Équipements ("Aperçu des équipements") */}
-            <section id="equipements" className="scroll-mt-24 border-t border-border/80 pt-8">
+            <section id="equipements" className="scroll-mt-40 border-t border-border/80 pt-8">
               <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
                 Aperçu des équipements
               </h2>
@@ -343,12 +332,12 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
             </section>
 
             {/* Emplacement avec Carte */}
-            <section id="emplacement" className="scroll-mt-24 border-t border-border/80 pt-8">
+            <section id="emplacement" className="scroll-mt-40 border-t border-border/80 pt-8">
               <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">Où vous serez</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 {listing.district}, {listing.city} — Emplacement exact transmis après validation de visite.
               </p>
-              <div className="relative mt-5 h-[380px] overflow-hidden rounded-3xl border border-border shadow-md">
+              <div className="relative isolate mt-5 h-[380px] overflow-hidden rounded-3xl border border-border shadow-md">
                 <MapCanvas
                   listings={[listing]}
                   activeSlug={listing.slug}
@@ -368,38 +357,26 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
           <PropertyReservationWidget listing={listing} />
         </div>
 
-        {/* Section Avis "Favori des visiteurs" */}
-        <section id="avis" className="mt-16 scroll-mt-24 border-t border-border pt-12">
-          <div className="flex flex-col items-center text-center">
-            <div className="relative inline-flex items-center justify-center">
+        {/* Section Avis : uniquement les notes réellement reçues */}
+        <section id="avis" className="mt-16 scroll-mt-40 border-t border-border pt-12">
+          {reviewed ? (
+            <div className="flex flex-col items-center text-center">
               <span className="font-display text-6xl font-extrabold tracking-tight text-foreground md:text-7xl">
-                {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')}
+                {reviewed.rating.toFixed(1)}
               </span>
-            </div>
-            <div className="mt-2 flex items-center gap-1 text-amber-400">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="size-5 fill-amber-400" />
-              ))}
-            </div>
-            <h3 className="mt-3 font-display text-2xl font-bold text-foreground">Favori des visiteurs</h3>
-            <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Ce bien fait partie des logements les mieux notés pour sa propreté, son emplacement et son niveau d&apos;équipement.
-            </p>
-          </div>
-
-          <div className="mt-10 grid grid-cols-2 gap-6 border-y border-border py-8 sm:grid-cols-3 lg:grid-cols-6">
-            {ratingBreakdowns.map((item) => (
-              <div key={item.label} className="flex flex-col items-center text-center">
-                <span className="text-xs font-semibold text-muted-foreground">{item.label}</span>
-                <span className="mt-1 text-base font-bold text-foreground">{item.score}</span>
-                <item.icon className="mt-2 size-5 text-muted-foreground/70" />
+              <div className="mt-2 flex items-center gap-1 text-amber-400" aria-hidden="true">
+                {[...Array(5)].map((_, i) => (
+                  <Star key={i} className={i < Math.round(reviewed.rating) ? 'size-5 fill-amber-400' : 'size-5'} />
+                ))}
               </div>
-            ))}
-          </div>
-
-          <div className="mt-8 text-center p-8 rounded-3xl border border-dashed border-border bg-card/20">
-            <p className="text-sm font-medium text-muted-foreground">Aucun avis publié directement pour le moment.</p>
-          </div>
+              <h2 className="mt-3 font-display text-2xl font-bold text-foreground">{reviewed.reviews} avis</h2>
+            </div>
+          ) : (
+            <div className="rounded-3xl border border-dashed border-border bg-card/20 p-8 text-center">
+              <h2 className="font-display text-2xl font-bold text-foreground">Avis</h2>
+              <p className="mt-2 text-sm font-medium text-muted-foreground">Aucun avis publié pour le moment.</p>
+            </div>
+          )}
         </section>
 
         {/* Biens comparables */}
@@ -412,7 +389,7 @@ export default async function ListingPage({ params }: { params: Promise<{ slug: 
               Tout voir <ChevronRight className="size-4" />
             </Link>
           </div>
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {suggestions.map((item) => (
               <ListingCard key={item.slug} listing={item} />
             ))}

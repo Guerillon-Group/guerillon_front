@@ -1,35 +1,38 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Building2, LogIn, Menu, Plus, User, X } from 'lucide-react'
+import { Building2, LayoutDashboard, LogIn, LogOut, Map as MapIcon, Menu, Plus, User } from 'lucide-react'
 
 import { AuthModal } from '@/components/auth/auth-modal'
 import { CreateAgencyModal } from '@/components/agency/create-agency-modal'
 import { MobileBottomNav } from '@/components/mobile-bottom-nav'
 import { Brand } from '@/components/brand'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { cn, resolveImageUrl } from '@/lib/utils'
 import { useAuthStore } from '@/stores/useAuthStore'
 
 const nav = [
-  { href: '/', label: 'Acheter' },
+  { href: '/', label: 'Accueil' },
   { href: '/carte', label: 'Explorer la carte' },
   // { href: '/messages', label: 'Messages', badge: '1', requiresAuth: true },
   { href: '/tableau-de-bord', label: 'Tableau de bord', requiresAuth: true },
 ]
 
-export function SiteHeader({ floating = false }: { floating?: boolean }) {
+const menuItemClass =
+  'flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none'
+
+export function SiteHeader() {
   const pathname = usePathname()
-  const [open, setOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [agencyOpen, setAgencyOpen] = useState(false)
 
   const [mounted, setMounted] = useState(false)
   const { user, isAuthenticated, isInitialized, initializeAuth, logout } = useAuthStore()
+  const signedIn = mounted && isAuthenticated
 
   useEffect(() => {
     setMounted(true)
@@ -39,216 +42,161 @@ export function SiteHeader({ floating = false }: { floating?: boolean }) {
   }, [isInitialized, initializeAuth])
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  useEffect(() => {
-    setOpen(false)
+    setMenuOpen(false)
   }, [pathname])
 
-  const solid = scrolled || !floating
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      menuRef.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  const openAuth = () => {
+    setMenuOpen(false)
+    setAuthOpen(true)
+  }
 
   // Masquer les liens nécessitant une connexion si l'utilisateur n'est pas connecté
-  const visibleNav = nav.filter((item) => !item.requiresAuth || isAuthenticated)
+  const visibleNav = nav.filter((item) => !item.requiresAuth || signedIn)
+  const publishClass =
+    'hidden h-11 items-center rounded-full px-4 text-sm font-semibold whitespace-nowrap text-foreground transition-colors hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex'
 
   return (
     <>
-      <header
-        className={cn(
-          'sticky top-0 z-50 transition-all duration-300',
-          solid ? 'glass-panel border-b border-border' : 'border-b border-transparent',
-        )}
-      >
-        <div className="mx-auto flex h-16 w-full max-w-[1280px] items-center gap-6 px-4 md:px-6">
-          <Brand />
+      <header className="sticky top-0 z-50 border-b border-border bg-card">
+        <div className="mx-auto grid h-16 w-full max-w-[1280px] grid-cols-[1fr_auto] items-center gap-4 px-4 md:h-20 md:grid-cols-[1fr_auto_1fr] md:px-6">
+          <Brand className="justify-self-start" />
 
-          <nav aria-label="Navigation principale" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Navigation principale" className="hidden items-center md:flex">
             {visibleNav.map((item) => {
               const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:scale-[1.02] active:scale-95',
+                    'rounded-full px-4 py-2.5 text-[15px] whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
                     active
-                      ? 'bg-secondary text-foreground shadow-xs'
-                      : 'text-[#16381e]/80 hover:bg-secondary/50 hover:text-foreground',
+                      ? 'font-semibold text-primary'
+                      : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
                   )}
                 >
-                  <span>{item.label}</span>
-                  {/* {item.badge && (
-                    <span className="relative flex size-4 items-center justify-center">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
-                      <span className="relative flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold text-primary-foreground shadow-xs">
-                        {item.badge}
-                      </span>
-                    </span>
-                  )} */}
+                  {item.label}
                 </Link>
               )
             })}
           </nav>
 
-          <div className="ml-auto flex items-center gap-2">
-            {!mounted || !isAuthenticated ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAuthOpen(true)}
-                className="hidden h-10 gap-1.5 rounded-full px-4 border-border text-xs font-bold text-[#16381e] hover:bg-secondary md:inline-flex"
-              >
-                <LogIn className="size-3.5 text-[#c5a059]" />
-                Se connecter
-              </Button>
-            ) : (
-              <div className="hidden items-center gap-2 md:flex">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAgencyOpen(true)}
-                  className="h-9 gap-1.5 rounded-full border-[#16381e]/20 px-3 text-xs font-bold text-[#16381e] hover:bg-secondary"
-                >
-                  <Building2 className="size-3.5 text-[#c5a059]" />
-                  Créer une Agence
-                </Button>
-                <Link
-                  href="/tableau-de-bord"
-                  className="flex items-center gap-2 rounded-full bg-secondary/80 px-3 py-1.5 text-xs font-bold text-[#16381e] hover:bg-secondary"
-                >
-                  <User className="size-3.5 text-[#c5a059]" />
-                  <span>{user?.name || 'Mon Espace'}</span>
-                </Link>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => logout()}
-                  className="text-xs text-muted-foreground hover:text-red-600 font-semibold"
-                >
-                  Déconnexion
-                </Button>
-              </div>
-            )}
-
-            {/* Bouton Publier une annonce : redirige si connecté, ouvre le modal si non connecté */}
-            {isAuthenticated ? (
-              <Link
-                href="/publier"
-                className={cn(
-                  buttonVariants({ variant: 'default' }),
-                  'hidden h-10 gap-1.5 rounded-full px-4 md:inline-flex bg-[#16381e] text-white hover:bg-[#16381e]/90 text-xs font-bold',
-                )}
-              >
-                <Plus className="size-4" />
+          <div className="flex items-center gap-1 justify-self-end">
+            {/* Publier une annonce : redirige si connecté, ouvre la connexion sinon */}
+            {signedIn ? (
+              <Link href="/publier" className={publishClass}>
                 Publier une annonce
               </Link>
             ) : (
-              <Button
+              <button type="button" onClick={openAuth} className={publishClass}>
+                Publier une annonce
+              </button>
+            )}
+
+            <div ref={menuRef} className="relative">
+              <button
                 type="button"
-                onClick={() => setAuthOpen(true)}
-                className="hidden h-10 gap-1.5 rounded-full px-4 md:inline-flex bg-[#16381e] text-white hover:bg-[#16381e]/90 text-xs font-bold"
+                aria-label="Menu du compte"
+                aria-expanded={menuOpen}
+                aria-controls="menu-compte"
+                onClick={() => setMenuOpen((open) => !open)}
+                className="flex h-12 items-center gap-3 rounded-full border border-input bg-card pr-1.5 pl-3.5 transition-shadow hover:shadow-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                <Plus className="size-4" />
-                Publier une annonce
-              </Button>
-            )}
+                <Menu className="size-4" aria-hidden="true" />
+                <span className="flex size-9 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                  {signedIn && user?.avatar ? (
+                    <Image
+                      src={resolveImageUrl(user.avatar)}
+                      alt=""
+                      width={72}
+                      height={72}
+                      className="size-full object-cover"
+                    />
+                  ) : signedIn ? (
+                    (user?.name || 'M').trim().charAt(0).toUpperCase()
+                  ) : (
+                    <User className="size-4" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
 
-            {isAuthenticated && (
-              <Link
-                href="/tableau-de-bord"
-                className="hidden size-10 shrink-0 overflow-hidden rounded-full border border-border md:block"
-                aria-label="Mon compte"
-              >
-                <Image
-                  src="/images/agent-portrait.png"
-                  alt="Portrait de Sarah Mukendi"
-                  width={80}
-                  height={80}
-                  className="size-full object-cover"
-                />
-              </Link>
-            )}
-
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="rounded-full md:hidden"
-              aria-label={open ? 'Fermer le menu' : 'Ouvrir le menu'}
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-            >
-              {open ? <X className="size-5" /> : <Menu className="size-5" />}
-            </Button>
+              {menuOpen && (
+                <div
+                  id="menu-compte"
+                  className="absolute top-full right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-border bg-card py-2 shadow-[0_10px_30px_rgba(22,56,30,0.16)]"
+                >
+                  {signedIn ? (
+                    <>
+                      <p className="truncate px-4 pt-2 pb-3 text-sm font-semibold text-foreground">
+                        {user?.name || 'Mon espace'}
+                      </p>
+                      <Link href="/tableau-de-bord" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                        <LayoutDashboard className="size-4" aria-hidden="true" />
+                        Tableau de bord
+                      </Link>
+                      <Link href="/publier" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                        <Plus className="size-4" aria-hidden="true" />
+                        Publier une annonce
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          setAgencyOpen(true)
+                        }}
+                        className={menuItemClass}
+                      >
+                        <Building2 className="size-4" aria-hidden="true" />
+                        Créer une agence
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={openAuth} className={cn(menuItemClass, 'font-semibold')}>
+                      <LogIn className="size-4" aria-hidden="true" />
+                      Se connecter ou s’inscrire
+                    </button>
+                  )}
+                  <Link href="/carte" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                    <MapIcon className="size-4" aria-hidden="true" />
+                    Explorer la carte
+                  </Link>
+                  {signedIn && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        logout()
+                      }}
+                      className={cn(menuItemClass, 'mt-2 border-t border-border')}
+                    >
+                      <LogOut className="size-4" aria-hidden="true" />
+                      Se déconnecter
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-
-        {open && (
-          <div className="glass-panel border-t border-border md:hidden">
-            <nav aria-label="Navigation mobile" className="mx-auto flex max-w-[1280px] flex-col gap-1 px-4 py-4">
-              {visibleNav.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="rounded-lg px-3 py-3 text-sm text-foreground transition-colors hover:bg-secondary"
-                >
-                  {item.label}
-                </Link>
-              ))}
-              {!isAuthenticated ? (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setOpen(false)
-                    setAuthOpen(true)
-                  }}
-                  className="mt-2 h-11 gap-1.5 rounded-full font-bold"
-                >
-                  <LogIn className="size-4 text-[#c5a059]" />
-                  Se connecter
-                </Button>
-              ) : (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setOpen(false)
-                    logout()
-                  }}
-                  className="mt-2 h-11 text-red-600 font-bold justify-start px-3"
-                >
-                  Se déconnecter
-                </Button>
-              )}
-              {isAuthenticated ? (
-                <Link
-                  href="/publier"
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    buttonVariants({ variant: 'default' }),
-                    'mt-1 h-11 gap-1.5 rounded-full bg-[#16381e] text-white justify-center font-bold',
-                  )}
-                >
-                  <Plus className="size-4" />
-                  Publier une annonce
-                </Link>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false)
-                    setAuthOpen(true)
-                  }}
-                  className="mt-1 h-11 gap-1.5 rounded-full bg-[#16381e] text-[#ffffff] font-bold"
-                >
-                  <Plus className="size-4" />
-                  Publier une annonce
-                </Button>
-              )}
-            </nav>
-          </div>
-        )}
       </header>
 
       <MobileBottomNav onOpenAuth={() => setAuthOpen(true)} />

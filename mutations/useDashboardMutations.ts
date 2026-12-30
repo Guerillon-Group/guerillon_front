@@ -10,11 +10,12 @@ export function useDashboardSummary(role: 'agent' | 'proprietaire' | 'acheteur' 
   const fetchSummary = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setData(null)
     try {
       const summary = await dashboardService.getSummary(role)
       setData(summary)
     } catch (err: any) {
-      setError(err.message || 'Erreur lors du chargement de la synthèse.')
+      setError(err?.response?.data?.message || 'Le tableau de bord n’a pas pu être chargé.')
     } finally {
       setLoading(false)
     }

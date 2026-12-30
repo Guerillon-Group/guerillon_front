@@ -27,6 +27,9 @@ export type DashboardQuickStats = {
 }
 
 export type FinancialOverview = {
+  total_earnings?: string
+  rent_revenue?: string
+  sales_revenue?: string
   available_balance?: string
   pending_payouts?: string
   next_payout_date?: string
@@ -60,9 +63,10 @@ export type DashboardSummaryData = {
   role: 'agent' | 'proprietaire' | 'acheteur'
   profile_status?: string
   metrics: DashboardMetric[]
-  chartData: DashboardChartPoint[]
-  quickStats: DashboardQuickStats
-  financialOverview: FinancialOverview
-  pendingTasks: PendingTask[]
-  recentActivities: RecentActivity[]
+  // Absents de certaines réponses de l'API selon le rôle.
+  chartData?: DashboardChartPoint[]
+  quickStats?: DashboardQuickStats
+  financialOverview?: FinancialOverview
+  pendingTasks?: PendingTask[]
+  recentActivities?: RecentActivity[]
 }

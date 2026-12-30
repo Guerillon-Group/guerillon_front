@@ -1,97 +1,106 @@
 'use client'
 
 import { useState } from 'react'
-import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowUpRight, Heart, ShieldCheck, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
 
-import { priceParts, type Listing } from '@/lib/properties'
+import { FavoriteButton } from '@/components/favorite-button'
+import { ListingPhoto } from '@/components/listing-photo'
+import { hasReviews, priceParts, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 
-export function RailCard({ listing, priority = false }: { listing: Listing; priority?: boolean }) {
+const MAX_PHOTOS = 5
+
+/** Carte de la grille d'accueil : grande photo à faire défiler, puis l'essentiel en quelques lignes. */
+export function RailCard({ listing, preload = false }: { listing: Listing; preload?: boolean }) {
+  const [index, setIndex] = useState(0)
   const price = priceParts(listing)
-  const [loaded, setLoaded] = useState(false)
-  const [saved, setSaved] = useState(false)
-  // Certaines anciennes annonces de démonstration renvoient un fichier image
-  // techniquement valide mais visuellement inutilisable. Pour ces données sans
-  // titre descriptif, on préfère l'image d'appartement locale au média corrompu.
-  const initialImage = listing.title.includes(' ') && Boolean(listing.image) && !listing.image.includes('placeholder')
-    ? listing.image
-    : '/images/appartement-goma.png'
-  const [imageSrc, setImageSrc] = useState(initialImage)
+  const photos = listing.gallery.length > 0 ? listing.gallery.slice(0, MAX_PHOTOS) : [listing.image]
+  const facts = [
+    listing.type,
+    listing.beds > 0 && `${listing.beds} ch.`,
+    listing.surface > 0 && `${listing.surface} m²`,
+  ].filter(Boolean)
 
   return (
-    <article className="group relative flex flex-col">
-      <Link href={`/biens/${listing.slug}`} className="flex flex-col outline-none">
-        <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-secondary transition-shadow duration-300 group-hover:shadow-xl group-hover:shadow-foreground/10 group-focus-visible:ring-3 group-focus-visible:ring-ring/50">
-          {!loaded && <span aria-hidden="true" className="skeleton absolute inset-0" />}
-          <Image
-            src={imageSrc}
-            alt={`${listing.title} à ${listing.district}, ${listing.city}`}
-            fill
-            priority={priority}
-            loading={priority ? 'eager' : undefined}
-            sizes="(max-width: 640px) 78vw, (max-width: 1024px) 44vw, 24vw"
-            onLoad={() => setLoaded(true)}
-            onError={() => {
-              setLoaded(true)
-              setImageSrc('/images/appartement-goma.png')
-            }}
-            className={cn(
-              'object-cover transition-all duration-700 ease-out group-hover:scale-[1.06]',
-              loaded ? 'scale-100 opacity-100 blur-0' : 'scale-105 opacity-0 blur-sm',
-            )}
+    <article className="group relative">
+      <Link
+        href={`/biens/${listing.slug}`}
+        className="block rounded-[20px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <div className="relative aspect-[20/19] overflow-hidden rounded-[20px] bg-secondary">
+          <ListingPhoto
+            src={photos[index]}
+            alt={`${listing.title}, ${listing.district}, ${listing.city}`}
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+            preload={preload}
+            className="transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           />
 
-          <span className="glass-panel absolute top-3 left-3 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-foreground opacity-0 transition-all duration-300 group-hover:opacity-100 sm:translate-y-1 sm:group-hover:translate-y-0">
-            <ShieldCheck className="size-3.5 text-accent" aria-hidden="true" />
-            Titre vérifié
-          </span>
+          {photos.length > 1 && (
+            <span aria-hidden="true" className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+              {photos.map((photo, i) => (
+                <span
+                  key={photo + i}
+                  className={cn('size-1.5 rounded-full shadow-sm', i === index ? 'bg-white' : 'bg-white/60')}
+                />
+              ))}
+            </span>
+          )}
 
-          <span className="absolute right-3 bottom-3 flex size-9 translate-y-2 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
-            <ArrowUpRight className="size-4" aria-hidden="true" />
-          </span>
+          {listing.verified && (
+            <span className="absolute top-3 left-3 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+              Titre vérifié
+            </span>
+          )}
         </div>
 
-        <h3 className="mt-4 font-display text-xl leading-tight font-bold tracking-tight text-foreground transition-colors duration-200 group-hover:text-accent">
-          {listing.title}
-        </h3>
-
-        <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-          <span>{listing.district}</span>
-          {typeof listing.rating === 'number' && !isNaN(listing.rating) && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="flex items-center gap-1 font-medium text-foreground">
-                {listing.rating.toFixed(1)}
-                <Star className="size-3.5 fill-accent text-accent" aria-hidden="true" />
-              </span>
-              {listing.reviews != null && <span>({listing.reviews})</span>}
-            </>
+        <div className="mt-3 flex items-start justify-between gap-3">
+          <p className="truncate text-[15px] font-semibold text-foreground">
+            {listing.district}, {listing.city}
+          </p>
+          {hasReviews(listing) && (
+            <span className="flex shrink-0 items-center gap-1 text-[15px] text-foreground">
+              <Star className="size-3.5 fill-accent text-accent" aria-hidden="true" />
+              {listing.rating.toFixed(1)}
+              <span className="sr-only">sur 5, {listing.reviews} avis</span>
+            </span>
           )}
-        </p>
-
-        <p className="mt-4 flex flex-wrap items-baseline gap-x-2 text-foreground">
-          <span className="font-display text-lg font-bold tracking-tight">
-            {price.main}
-            {price.unit && <span className="text-sm font-medium text-muted-foreground">{price.unit}</span>}
-          </span>
-          {price.hint && <span className="text-sm text-muted-foreground">{price.hint}</span>}
+        </div>
+        <h3 className="truncate text-[15px] text-muted-foreground">{listing.title}</h3>
+        <p className="truncate text-[15px] text-muted-foreground">{facts.join(' · ')}</p>
+        <p className="mt-1.5 text-[15px] text-foreground">
+          <span className="font-semibold">{price.main}</span>
+          {price.unit && ' par mois'}
         </p>
       </Link>
 
-      <button
-        type="button"
-        aria-pressed={saved}
-        onClick={() => setSaved((v) => !v)}
-        className="glass-panel absolute top-3 right-3 flex size-9 items-center justify-center rounded-full text-foreground transition-transform duration-200 hover:scale-110 active:scale-90 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <Heart
-          className={cn('size-4 transition-all duration-300', saved && 'scale-110 fill-destructive text-destructive')}
-          aria-hidden="true"
-        />
-        <span className="sr-only">{saved ? 'Retirer des favoris' : 'Ajouter aux favoris'}</span>
-      </button>
+      <FavoriteButton slug={listing.slug} className="absolute top-3 right-3" />
+
+      {photos.length > 1 && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[20/19]">
+          <PhotoArrow side="left" hidden={index === 0} onClick={() => setIndex(index - 1)} />
+          <PhotoArrow side="right" hidden={index === photos.length - 1} onClick={() => setIndex(index + 1)} />
+        </div>
+      )}
     </article>
+  )
+}
+
+function PhotoArrow({ side, hidden, onClick }: { side: 'left' | 'right'; hidden: boolean; onClick: () => void }) {
+  if (hidden) return null
+  const Icon = side === 'left' ? ChevronLeft : ChevronRight
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={side === 'left' ? 'Photo précédente' : 'Photo suivante'}
+      className={cn(
+        'pointer-events-auto absolute top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-foreground shadow-md transition-opacity duration-200 hover:bg-white focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:opacity-0 sm:group-hover:opacity-100',
+        side === 'left' ? 'left-3' : 'right-3',
+      )}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+    </button>
   )
 }

@@ -5,10 +5,18 @@ const columns = [
   {
     title: 'Explorer',
     links: [
-      { label: 'Acheter', href: '/' },
-      { label: 'Louer', href: '/' },
+      { label: 'Acheter', href: '/carte?transaction=À vendre' },
+      { label: 'Louer', href: '/carte?transaction=À louer' },
       { label: 'Carte interactive', href: '/carte' },
-      { label: 'Terrains', href: '/' },
+    ],
+  },
+  {
+    title: 'Types de biens',
+    links: [
+      { label: 'Appartements', href: '/carte?type=Appartement' },
+      { label: 'Villas', href: '/carte?type=Villa' },
+      { label: 'Maisons', href: '/carte?type=Maison' },
+      { label: 'Terrains', href: '/carte?type=Terrain' },
     ],
   },
   {
@@ -16,17 +24,13 @@ const columns = [
     links: [
       { label: 'Publier une annonce', href: '/publier' },
       { label: 'Tableau de bord', href: '/tableau-de-bord' },
-      { label: 'Estimation gratuite', href: '/publier' },
-      { label: 'Devenir agent', href: '/publier' },
     ],
   },
   {
-    title: 'Société',
+    title: 'À propos',
     links: [
-      { label: 'À propos', href: '/' },
-      { label: 'Vérification des titres', href: '/' },
-      { label: 'Presse', href: '/' },
-      { label: 'Contact', href: '/' },
+      { label: 'Nos engagements', href: '/#confiance' },
+      { label: 'Nous écrire', href: 'mailto:contact@mbiyo-realestate.com' },
     ],
   },
 ]
@@ -43,7 +47,7 @@ export function SiteFooter() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 lg:gap-16">
+          <div className="grid grid-cols-2 gap-10 sm:grid-cols-4 lg:gap-16">
             {columns.map((col) => (
               <div key={col.title}>
                 <h3 className="text-xs font-bold tracking-[0.1em] text-[#c5a059] uppercase">
@@ -70,14 +74,6 @@ export function SiteFooter() {
           <p className="text-xs text-emerald-200/70">
             © {new Date().getFullYear()} MBIYO REAL-ESTATE — Plateforme Immobilière Pan-Africaine
           </p>
-          <div className="flex gap-6">
-            <Link href="/" className="text-xs text-emerald-200/70 transition-colors hover:text-white">
-              Confidentialité & Titres
-            </Link>
-            <Link href="/" className="text-xs text-emerald-200/70 transition-colors hover:text-white">
-              Conditions Générales
-            </Link>
-          </div>
         </div>
       </div>
     </footer>

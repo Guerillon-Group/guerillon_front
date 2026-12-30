@@ -100,7 +100,7 @@ export function StepReview({
               id={id}
               value={draft.contactName}
               onChange={(event) => update({ contactName: event.target.value })}
-              placeholder="Sarah Mukendi"
+              placeholder="Prénom et nom"
             />
           )}
         </Field>

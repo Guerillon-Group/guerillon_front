@@ -22,13 +22,19 @@ export function usePropertyMutations() {
     }
   }
 
-  const uploadImages = async (propertyId: string, files: File[]): Promise<void> => {
+  const uploadImages = async (
+    propertyId: string,
+    files: File[],
+    { firstIsCover = true, onUploaded }: { firstIsCover?: boolean; onUploaded?: (index: number) => void } = {},
+  ): Promise<void> => {
     setLoading(true)
+    setError(null)
     try {
       // Compression côté client (1920x1080, JPEG 80%) avant envoi multipart/form-data
       const compressedFiles = await compressImages(files, { maxWidth: 1920, maxHeight: 1080, quality: 0.8 })
       for (let i = 0; i < compressedFiles.length; i++) {
-        await propertyService.uploadPropertyImage(propertyId, compressedFiles[i], i === 0)
+        await propertyService.uploadPropertyImage(propertyId, compressedFiles[i], firstIsCover && i === 0)
+        onUploaded?.(i)
       }
       setLoading(false)
     } catch (err: any) {

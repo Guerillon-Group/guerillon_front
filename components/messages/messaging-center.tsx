@@ -121,7 +121,7 @@ export function MessagingCenter() {
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-4rem)] w-full max-w-[1440px] overflow-hidden bg-background">
+    <div className="mx-auto flex h-[calc(100vh-4rem)] w-full md:h-[calc(100vh-5rem)] max-w-[1440px] overflow-hidden bg-background">
       {/* 1. PANNEAU GAUCHE : LISTE DES MESSAGES */}
       <aside className="flex w-full max-w-[340px] shrink-0 flex-col border-r border-border bg-card/50 md:w-80 lg:w-[360px]">
         {/* Header de recherche & filtre */}
@@ -171,7 +171,7 @@ export function MessagingCenter() {
         <div className="flex-1 overflow-y-auto divide-y divide-border/60 p-2">
           {filteredConversations.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
-              Aucune conversation pour le moment.
+              La messagerie n&apos;est pas encore disponible.
             </div>
           ) : (
             filteredConversations.map((conv) => {
@@ -230,7 +230,7 @@ export function MessagingCenter() {
       <main className="flex flex-1 flex-col overflow-hidden bg-background">
         {!activeConv ? (
           <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-            Sélectionnez ou démarrez une conversation pour afficher les messages.
+            La messagerie arrive bientôt. En attendant, contactez l&apos;agent depuis la fiche du bien.
           </div>
         ) : (
           <>

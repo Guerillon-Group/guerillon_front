@@ -7,10 +7,13 @@ import { BadgeCheck, Bath, BedDouble, Calculator, Calendar, HelpCircle, Home, Ma
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { formatPrice, type Listing } from '@/lib/properties'
+import { formatPrice, hasReviews, listingReference, type Listing } from '@/lib/properties'
 
 export function PropertyReservationWidget({ listing }: { listing: Listing }) {
   const router = useRouter()
+  // Numéro de l'agent ou du propriétaire, sinon celui de l'agence s'il est configuré.
+  const phone = listing.agent?.phone || process.env.NEXT_PUBLIC_CONTACT_PHONE
+  const phoneDigits = phone?.replace(/\D/g, '')
   const [calcOpen, setCalcOpen] = useState(false)
   const [deposit, setDeposit] = useState(20)
   const [years, setYears] = useState(15)
@@ -27,40 +30,39 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
       : 0
 
   return (
-    <aside id="reserver" className="flex flex-col gap-6 scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
+    <aside id="reserver" className="flex flex-col gap-6 scroll-mt-40 lg:sticky lg:top-36 lg:self-start">
       {/* Top Box: Price & Main Action */}
       <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-6 shadow-xl shadow-black/5">
         {/* Top Tag Badge */}
-        <div className="mb-3 flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary uppercase tracking-wider">
-            <ShieldCheck className="size-3.5" />
-            Titre vérifié MBIYO
-          </span>
-          {listing.verified && (
-            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-              Coup de cœur
+        {listing.verified && (
+          <div className="mb-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary uppercase tracking-wider">
+              <ShieldCheck className="size-3.5" />
+              Titre vérifié MBIYO
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Title / Reference */}
         <p className="text-xs font-medium text-muted-foreground">
-          Réf : <span className="font-semibold text-foreground">MB-{listing.id?.slice(0, 6).toUpperCase() || '84920'}</span>
+          Réf : <span className="font-semibold text-foreground">{listingReference(listing)}</span>
         </p>
 
         {/* Grille Aperçu Caractéristiques (Style Kia / Auto Detail) */}
         <div className="mt-3.5 grid grid-cols-2 gap-2 text-xs text-muted-foreground bg-secondary/30 p-3 rounded-2xl border border-border/40">
-          <div className="flex items-center gap-2">
-            <Calendar className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground">{listing.year || listing.constructionYear || '2023'}</span>
-          </div>
+          {(listing.year || listing.constructionYear) && (
+            <div className="flex items-center gap-2">
+              <Calendar className="size-3.5 text-primary shrink-0" />
+              <span className="font-semibold text-foreground">{listing.year || listing.constructionYear}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2 truncate">
             <Home className="size-3.5 text-primary shrink-0" />
             <span className="font-semibold text-foreground truncate">{listing.type}</span>
           </div>
           <div className="flex items-center gap-2">
             <Maximize className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground">{listing.surface} m²</span>
+            <span className="font-semibold text-foreground">{listing.surface > 0 ? `${listing.surface} m²` : 'Non spécifié'}</span>
           </div>
           <div className="flex items-center gap-2">
             <BedDouble className="size-3.5 text-primary shrink-0" />
@@ -74,15 +76,16 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
             <span className="font-display text-3xl font-extrabold text-foreground tracking-tight">
               {formatPrice(listing)}
             </span>
-            {listing.period && <span className="text-xs font-semibold text-muted-foreground">/{listing.period}</span>}
           </div>
 
           <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground border-t border-border/40 pt-2">
             <span>Prix hors frais de notaire</span>
-            <span className="flex items-center gap-1 font-semibold text-foreground">
-              <Star className="size-3.5 fill-amber-400 text-amber-400" />
-              {typeof listing.rating === 'number' ? listing.rating.toFixed(1) : (listing.rating ?? '4.9')} ({listing.reviews || 24} avis)
-            </span>
+            {hasReviews(listing) && (
+              <span className="flex items-center gap-1 font-semibold text-foreground">
+                <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                {listing.rating.toFixed(1)} ({listing.reviews} avis)
+              </span>
+            )}
           </div>
         </div>
 
@@ -92,7 +95,7 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
             onClick={() => router.push(`/biens/${listing.slug}/reservation`)}
             className="h-12 w-full rounded-2xl text-xs font-bold uppercase tracking-wider shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] bg-primary text-primary-foreground"
           >
-            {isRental ? 'Odeslat poptávku / Réserver' : 'Demander le dossier complet'}
+            {isRental ? 'Réserver' : 'Demander le dossier complet'}
           </Button>
 
           {/* Calculator Modal Trigger */}
@@ -155,7 +158,7 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
         </div>
       </div>
 
-      {/* Bottom Box: Agent Contact Card ("Máte dotaz?" / "Une question ?") */}
+      {/* Bottom Box: Agent Contact Card */}
       <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-6 shadow-lg shadow-black/5">
         <div className="flex items-center gap-2 font-display text-lg font-bold text-foreground">
           <HelpCircle className="size-5 text-primary" />
@@ -178,7 +181,7 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
             <p className="truncate font-display text-base font-bold text-foreground">{listing.agent?.name}</p>
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
               <BadgeCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />
-              {listing.agent?.role || 'Agent Immobilier Certifié'}
+              {listing.agent?.role || 'Agent immobilier'}
             </p>
             <p className="text-[11px] text-muted-foreground">{listing.agent?.agency || 'MBIYO Real Estate'}</p>
           </div>
@@ -186,15 +189,17 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
 
         {/* Contact Links Stack */}
         <div className="mt-4 flex flex-col gap-2 border-t border-border/60 pt-4 text-xs text-muted-foreground">
+          {phone && (
+            <a
+              href={`tel:${phone.replace(/[^\d+]/g, '')}`}
+              className="flex items-center gap-2.5 font-medium hover:text-foreground transition-colors"
+            >
+              <Phone className="size-4 text-primary shrink-0" />
+              {phone}
+            </a>
+          )}
           <a
-            href="tel:+243810000000"
-            className="flex items-center gap-2.5 font-medium hover:text-foreground transition-colors"
-          >
-            <Phone className="size-4 text-primary shrink-0" />
-            +243 810 000 000
-          </a>
-          <a
-            href={`mailto:${listing.agent?.name.toLowerCase().replace(/\s+/g, '.')}@mbiyo.com`}
+            href="mailto:contact@mbiyo-realestate.com"
             className="flex items-center gap-2.5 font-medium hover:text-foreground transition-colors truncate"
           >
             <Mail className="size-4 text-primary shrink-0" />
@@ -203,11 +208,12 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
         </div>
 
         {/* Action Buttons */}
+        {phone && (
         <div className="mt-5 flex gap-2">
           <Button
             nativeButton={false}
             render={
-              <a href="tel:+243810000000" />
+              <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} />
             }
             variant="outline"
             className="h-10 flex-1 rounded-xl text-xs font-semibold border-border"
@@ -218,7 +224,7 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
           <Button
             nativeButton={false}
             render={
-              <a href="https://wa.me/243810000000" target="_blank" rel="noopener noreferrer" />
+              <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noopener noreferrer" />
             }
             className="h-10 flex-1 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
           >
@@ -226,6 +232,7 @@ export function PropertyReservationWidget({ listing }: { listing: Listing }) {
             WhatsApp
           </Button>
         </div>
+        )}
       </div>
     </aside>
   )

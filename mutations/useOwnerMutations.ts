@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { ownerService } from '../services/owner.service'
+import { useAuthStore } from '../stores/useAuthStore'
 import {
   CreateOwnerBankAccountPayload,
   CreateOwnerDocumentPayload,
@@ -13,7 +14,14 @@ import {
 import { parseApiError } from '../utils/error.utils'
 import { ApiErrorResponse } from '../types/api.types'
 
+/** Extrait une liste, paginée ou non, en ne gardant que les éléments de l'utilisateur connecté. */
+function ownItems<T extends object>(data: unknown, key: string, userId?: string): T[] {
+  const list = Array.isArray(data) ? data : ((data as { data?: unknown })?.data ?? [data])
+  return (Array.isArray(list) ? list : []).filter((item) => item && userId && item[key] === userId)
+}
+
 export function useOwnerMutations() {
+  const userId = useAuthStore((state) => state.user?.id)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<ApiErrorResponse | null>(null)
 
@@ -34,34 +42,16 @@ export function useOwnerMutations() {
         ownerService.getOwnerRequests(),
       ])
 
-      if (profRes.status === 'fulfilled' && profRes.value?.data) {
-        const p = Array.isArray(profRes.value.data) ? profRes.value.data[0] : profRes.value.data
-        setProfile(p || null)
-      }
-      if (docsRes.status === 'fulfilled' && docsRes.value?.data) {
-        const docs = Array.isArray(docsRes.value.data)
-          ? docsRes.value.data
-          : (docsRes.value.data as any)?.data || []
-        setDocuments(docs)
-      }
-      if (banksRes.status === 'fulfilled' && banksRes.value?.data) {
-        const banks = Array.isArray(banksRes.value.data)
-          ? banksRes.value.data
-          : (banksRes.value.data as any)?.data || []
-        setBankAccounts(banks)
-      }
-      if (reqsRes.status === 'fulfilled' && reqsRes.value?.data) {
-        const reqs = Array.isArray(reqsRes.value.data)
-          ? reqsRes.value.data
-          : (reqsRes.value.data as any)?.data || []
-        setRequests(reqs)
-      }
+      if (profRes.status === 'fulfilled') setProfile(ownItems<OwnerProfile>(profRes.value.data, 'user_id', userId)[0] ?? null)
+      if (docsRes.status === 'fulfilled') setDocuments(ownItems<OwnerDocument>(docsRes.value.data, 'owner_id', userId))
+      if (banksRes.status === 'fulfilled') setBankAccounts(ownItems<OwnerBankAccount>(banksRes.value.data, 'owner_id', userId))
+      if (reqsRes.status === 'fulfilled') setRequests(ownItems<OwnerRequest>(reqsRes.value.data, 'owner_id', userId))
     } catch (err) {
       setError(parseApiError(err))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [userId])
 
   // --- Sauvegarder / Mettre à jour le profil KYC ---
   const saveOwnerProfile = async (payload: CreateOwnerProfilePayload) => {
@@ -72,7 +62,7 @@ export function useOwnerMutations() {
       if (profile?.id) {
         res = await ownerService.updateOwnerProfile(profile.id, payload)
       } else {
-        res = await ownerService.createOwnerProfile(payload)
+        res = await ownerService.createOwnerProfile({ ...payload, user_id: userId })
       }
       if (res.data) {
         setProfile(res.data)
@@ -127,7 +117,7 @@ export function useOwnerMutations() {
     setLoading(true)
     setError(null)
     try {
-      const res = await ownerService.createOwnerBankAccount(payload)
+      const res = await ownerService.createOwnerBankAccount({ ...payload, owner_id: userId })
       if (res.data) {
         setBankAccounts((prev) => [res.data, ...prev])
       }
@@ -162,7 +152,7 @@ export function useOwnerMutations() {
     setLoading(true)
     setError(null)
     try {
-      const res = await ownerService.createOwnerRequest(payload)
+      const res = await ownerService.createOwnerRequest({ ...payload, owner_id: userId })
       if (res.data) {
         setRequests((prev) => [res.data, ...prev])
       }

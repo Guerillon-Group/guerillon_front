@@ -3,8 +3,8 @@
 @import 'shadcn/tailwind.css';
 
 @theme inline {
-  --font-sans: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Hanken Grotesk', 'Hanken Grotesk Fallback', ui-sans-serif, sans-serif;
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-figtree), ui-sans-serif, sans-serif;
 
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -78,7 +78,8 @@
 
 html,
 body {
-  overflow-x: hidden;
+  /* clip, et non hidden : hidden empêche l'en-tête de rester collé en haut. */
+  overflow-x: clip;
   max-width: 100vw;
   width: 100%;
   scrollbar-width: thin;
@@ -115,7 +116,6 @@ body::-webkit-scrollbar-thumb:hover {
 
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   ::selection {

@@ -127,6 +127,7 @@ export type Listing = {
     avatar: string
     agency: string
     responseTime: string
+    phone?: string
   }
 }
 
@@ -156,10 +157,10 @@ export function apiPropertyToListing(p: any): Listing {
       verified: false,
       agent: {
         name: 'Agent MBIYO',
-        role: 'Agent certifié',
-        avatar: '/images/agent-portrait.png',
+        role: 'Agent immobilier',
+        avatar: '/placeholder-user.jpg',
         agency: 'MBIYO Real Estate',
-        responseTime: 'Répond en ~1 h',
+        responseTime: '',
       },
     }
   }
@@ -183,9 +184,14 @@ export function apiPropertyToListing(p: any): Listing {
   const status = transactionType === 'rent' ? 'À louer' : 'À vendre'
   const period = transactionType === 'rent' ? 'mois' : undefined
 
+  // L'API renvoie l'utilisateur avec firstname/lastname, sans champ name.
+  const contact = p.agent || p.owner
+  const contactName = contact?.name || [contact?.firstname, contact?.lastname].filter(Boolean).join(' ')
+  const rating = Number(p.average_rating ?? p.rating)
+
   const typeName = extractString(p.type || p.property_type, 'Appartement')
-  const cityName = extractString(p.city_rel || p.city, 'Goma') || 'Goma'
-  const districtName = extractString(p.district || p.neighborhood, 'Centre-Ville') || 'Centre-Ville'
+  const cityName = extractString(p.city_rel || p.city) || 'Ville non précisée'
+  const districtName = extractString(p.district || p.neighborhood) || 'Quartier non précisé'
   const currencyName = extractString(p.currency_rel || p.currency, 'USD') || 'USD'
 
   return {
@@ -210,9 +216,10 @@ export function apiPropertyToListing(p: any): Listing {
     surface: Number(p.surface_area || p.area) || 0,
     image: coverImage,
     gallery: gallery.length > 0 ? gallery : [coverImage],
-    badges: p.is_featured ? ['Vedette'] : [],
-    verified: Boolean(p.is_verified),
-    rating: p.rating != null && !isNaN(Number(p.rating)) ? Number(p.rating) : undefined,
+    badges: (p.featured ?? p.is_featured) ? ['Vedette'] : [],
+    verified: Boolean(p.verified ?? p.is_verified),
+    constructionYear: Number(p.construction_year) || undefined,
+    rating: rating > 0 ? rating : undefined,
     reviews: p.reviews_count ?? p.reviews ?? 0,
     description: extractString(p.description, 'Spacieuse propriété disponible sur MBIYO Real Estate.'),
     features: p.features?.map((f: any) => extractString(f, f)) || [],
@@ -220,11 +227,12 @@ export function apiPropertyToListing(p: any): Listing {
     lat: p.latitude ? Number(p.latitude) : (p.lat ? Number(p.lat) : undefined),
     lng: p.longitude ? Number(p.longitude) : (p.lng ? Number(p.lng) : undefined),
     agent: {
-      name: extractString(p.agent?.name || p.owner?.name, 'Agent MBIYO'),
-      role: extractString(p.agent?.role, 'Agent certifié'),
-      avatar: resolveImageUrl(p.agent?.avatar || p.owner?.avatar || '/images/agent-portrait.png'),
+      name: p.contact_name || contactName || 'Agent MBIYO',
+      role: extractString(p.agent?.role, 'Agent immobilier'),
+      avatar: resolveImageUrl(p.agent?.avatar || p.owner?.avatar || '/placeholder-user.jpg'),
       agency: extractString(p.agency?.name, 'MBIYO Real Estate'),
-      responseTime: extractString(p.agent?.response_time, 'Répond en ~1 h'),
+      responseTime: extractString(p.agent?.response_time),
+      phone: p.contact_phone || p.agent?.phone || p.owner?.phone || undefined,
     },
   }
 }
@@ -252,6 +260,17 @@ export async function getListingAsync(slug: string): Promise<Listing | undefined
   }
 
   return undefined
+}
+
+/** Vrai seulement si le bien a de vrais avis : ne jamais afficher de note par défaut. */
+export function hasReviews(
+  listing: Pick<Listing, 'rating' | 'reviews'>,
+): listing is Pick<Listing, 'rating' | 'reviews'> & { rating: number; reviews: number } {
+  return Number(listing.rating) > 0 && Number(listing.reviews) > 0
+}
+
+export function listingReference(listing: Pick<Listing, 'id'>) {
+  return listing.id ? `MB-${listing.id.slice(0, 6).toUpperCase()}` : 'Non communiquée'
 }
 
 export function formatPrice(listing: Pick<Listing, 'price' | 'period'>) {

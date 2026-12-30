@@ -1,163 +1,180 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Briefcase, Building2, Home, LayoutGrid, MapPin, Sprout, Trees } from 'lucide-react'
+import Link from 'next/link'
+import {
+  Briefcase,
+  Building2,
+  ChevronDown,
+  House,
+  LayoutGrid,
+  Map as MapIcon,
+  RotateCw,
+  Sprout,
+  TreePalm,
+} from 'lucide-react'
 
 import { ListingRail } from '@/components/home/listing-rail'
+import { RailCardSkeleton } from '@/components/home/listing-skeleton'
+import { RailCard } from '@/components/home/rail-card'
+import { Button } from '@/components/ui/button'
 import { apiPropertyToListing, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 import { propertyService } from '@/services/property.service'
 
-const tabs = [
-  { id: 'tout', label: 'Tout', icon: LayoutGrid, subtitle: 'Prix moyens constatés sur les 30 derniers jours' },
-  { id: 'Appartement', label: 'Appartements', icon: Building2, subtitle: 'Résidences récentes, charges et énergie détaillées' },
-  { id: 'Villa', label: 'Villas', icon: Home, subtitle: 'Grandes surfaces avec jardin ou piscine' },
-  { id: 'Maison', label: 'Maisons', icon: Trees, subtitle: 'Maisons familiales, meublées ou nues' },
-  { id: 'Terrain', label: 'Terrains', icon: Sprout, subtitle: 'Parcelles bornées, titre foncier vérifié' },
-  { id: 'Bureau', label: 'Bureaux', icon: Briefcase, subtitle: 'Plateaux professionnels prêts à occuper' },
-] as const
+const PAGE_SIZE = 8
 
-const citySubgroups = [
-  { id: 'tout', label: 'Toutes les villes' },
-  { id: 'Goma', label: 'Goma' },
-  { id: 'Kinshasa', label: 'Kinshasa' },
-  { id: 'Bukavu', label: 'Bukavu' },
-  { id: 'Lubumbashi', label: 'Lubumbashi' },
-] as const
+const categories = [
+  { id: 'tout', label: 'Tout', icon: LayoutGrid },
+  { id: 'Appartement', label: 'Appartements', icon: Building2 },
+  { id: 'Villa', label: 'Villas', icon: TreePalm },
+  { id: 'Maison', label: 'Maisons', icon: House },
+  { id: 'Terrain', label: 'Terrains', icon: Sprout },
+  { id: 'Bureau', label: 'Bureaux', icon: Briefcase },
+]
 
-interface BrowseTabsProps {
-  selectedCity?: string
-  onCityChange?: (city: string) => void
-}
+const cityOptions = ['Goma', 'Kinshasa', 'Bukavu', 'Lubumbashi']
 
-export function BrowseTabs({ selectedCity = 'tout', onCityChange }: BrowseTabsProps) {
-  const [activeType, setActiveType] = useState<string>('tout')
-  const [activeCity, setActiveCity] = useState<string>(selectedCity)
+export function BrowseTabs() {
+  const [category, setCategory] = useState('tout')
+  const [city, setCity] = useState('')
+  const [visible, setVisible] = useState(PAGE_SIZE)
   const [properties, setProperties] = useState<Listing[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    if (selectedCity && selectedCity !== activeCity) {
-      setActiveCity(selectedCity)
-    }
-  }, [selectedCity])
-
-  const currentType = tabs.find((t) => t.id === activeType) ?? tabs[0]
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
+    setStatus('loading')
     propertyService
       .getProperties({ per_page: 30 })
       .then((res) => {
         if (cancelled) return
-        const raw = res.data?.data || []
-        const converted = raw.map(apiPropertyToListing)
-        setProperties(converted)
+        setProperties((res.data?.data || []).map(apiPropertyToListing))
+        setStatus('ready')
       })
       .catch((err) => {
-        console.warn('Failed to load browse tabs properties from API:', err)
-        if (!cancelled) setProperties([])
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
+        console.warn('Failed to load home properties from API:', err)
+        if (!cancelled) setStatus('error')
       })
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
 
-  const handleCitySelect = (cityId: string) => {
-    setActiveCity(cityId)
-    if (onCityChange) onCityChange(cityId)
-  }
+  // Les annonces décalent la page en arrivant : on revient à la section demandée (ex. /#confiance).
+  useEffect(() => {
+    if (status === 'loading' || !window.location.hash) return
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+  }, [status])
 
-  const items = properties.filter((l) => {
-    if (activeType !== 'tout' && l.type !== activeType) return false
-    if (activeCity !== 'tout') {
-      const propertyCity = (l.city || '').toLocaleLowerCase('fr-FR')
-      const targetCity = activeCity.toLocaleLowerCase('fr-FR')
-      if (!propertyCity.includes(targetCity)) return false
-    }
-    return true
-  })
-
-  const typeTitle = activeType === 'tout' ? 'Biens' : currentType.label
-  const cityTitle = activeCity === 'tout' ? '' : `à ${activeCity}`
-  const displayTitle = `${typeTitle} disponibles ${cityTitle}`.trim()
+  const items = properties.filter(
+    (listing) =>
+      (category === 'tout' || listing.type === category) &&
+      (!city || listing.city.toLocaleLowerCase('fr-FR').includes(city.toLocaleLowerCase('fr-FR'))),
+  )
+  const verified = properties.filter((listing) => listing.verified)
 
   return (
     <>
-      <div className="mx-auto w-full max-w-[1280px] overflow-hidden px-4 pt-8 md:px-6">
-        {/* Barre 1 : Sélection par Type de Bien */}
-        <div
-          role="tablist"
-          aria-label="Filtrer par type de bien"
-          className="hide-scrollbar flex items-center gap-1.5 overflow-x-auto pb-2 md:justify-center"
-        >
-          {tabs.map((tab) => {
-            const selected = tab.id === activeType
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActiveType(tab.id)}
-                className={cn(
-                  'flex shrink-0 items-center gap-2 rounded-full px-4 py-2.5 text-[15px] transition-all duration-300 ease-out focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-                  selected
-                    ? 'scale-[1.03] bg-[#16381e] font-semibold text-white shadow-lg shadow-[#16381e]/20'
-                    : 'text-muted-foreground hover:-translate-y-0.5 hover:bg-secondary hover:text-foreground',
-                )}
-              >
-                <tab.icon
-                  className={cn('size-4 transition-transform duration-300', selected && 'scale-110')}
-                  aria-hidden="true"
-                />
-                {tab.label}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Barre 2 : Sous-groupes par Ville */}
-        <div className="mt-3 flex items-center justify-center gap-2 border-t border-border/40 pt-3">
-          <span className="flex items-center gap-1 text-xs font-bold text-[#16381e] uppercase tracking-wider hidden sm:flex">
-            <MapPin className="size-3.5 text-[#c5a059]" />
-            Ville :
-          </span>
-          <div className="hide-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5">
-            {citySubgroups.map((city) => {
-              const selected = city.id === activeCity
+      <section aria-label="Parcourir les biens" className="mx-auto w-full max-w-[1280px] px-4 pt-14 md:px-6 md:pt-20">
+        <div className="flex flex-col gap-4 border-b border-border md:flex-row md:items-center md:gap-8">
+          <div role="group" aria-label="Type de bien" className="hide-scrollbar flex flex-1 gap-8 overflow-x-auto md:gap-10">
+            {categories.map(({ id, label, icon: Icon }) => {
+              const selected = id === category
               return (
                 <button
-                  key={city.id}
+                  key={id}
                   type="button"
-                  onClick={() => handleCitySelect(city.id)}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setCategory(id)
+                    setVisible(PAGE_SIZE)
+                  }}
                   className={cn(
-                    'rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 shrink-0',
+                    'flex shrink-0 flex-col items-center gap-2 border-b-2 pt-1 pb-3 text-xs font-semibold transition-colors focus-visible:bg-secondary focus-visible:outline-none',
                     selected
-                      ? 'bg-[#16381e] text-white shadow-xs'
-                      : 'bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
                   )}
                 >
-                  {city.label}
+                  <Icon className="size-6" strokeWidth={1.5} aria-hidden="true" />
+                  {label}
                 </button>
               )
             })}
           </div>
-        </div>
-      </div>
 
-      <ListingRail
-        title={displayTitle}
-        subtitle={currentType.subtitle}
-        items={items}
-        loading={loading}
-        priority
-      />
+          <label className="relative mb-3 flex h-12 shrink-0 items-center rounded-xl border border-input bg-card focus-within:ring-3 focus-within:ring-ring/30">
+            <span className="sr-only">Ville</span>
+            <select
+              value={city}
+              onChange={(event) => {
+                setCity(event.target.value)
+                setVisible(PAGE_SIZE)
+              }}
+              className="h-full w-full cursor-pointer appearance-none bg-transparent pr-10 pl-4 text-sm font-semibold text-foreground outline-none"
+            >
+              <option value="">Toutes les villes</option>
+              {cityOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3.5 size-4" aria-hidden="true" />
+          </label>
+        </div>
+
+        <div aria-busy={status === 'loading'} className="mt-8">
+          {status === 'error' ? (
+            <div role="alert" className="flex flex-col items-center gap-4 rounded-2xl bg-secondary px-6 py-14 text-center">
+              <p className="text-sm text-foreground">Les annonces n’ont pas pu être chargées.</p>
+              <Button variant="outline" className="h-11 rounded-xl px-5" onClick={() => setAttempt((n) => n + 1)}>
+                <RotateCw aria-hidden="true" />
+                Réessayer
+              </Button>
+            </div>
+          ) : status === 'ready' && items.length === 0 ? (
+            <p className="rounded-2xl bg-secondary px-6 py-14 text-center text-sm text-foreground">
+              Aucun bien ne correspond à cette sélection. Essayez un autre type ou une autre ville.
+            </p>
+          ) : (
+            <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+              {status === 'loading'
+                ? Array.from({ length: PAGE_SIZE }, (_, i) => (
+                    <li key={i}>
+                      <RailCardSkeleton />
+                    </li>
+                  ))
+                : items.slice(0, visible).map((listing) => (
+                    <li key={listing.slug}>
+                      <RailCard listing={listing} />
+                    </li>
+                  ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="mt-10 flex flex-wrap justify-center gap-3">
+          {items.length > visible && (
+            <Button
+              variant="outline"
+              className="h-12 rounded-full px-6 font-semibold"
+              onClick={() => setVisible((count) => count + PAGE_SIZE)}
+            >
+              Voir plus de biens
+            </Button>
+          )}
+          <Button nativeButton={false} render={<Link href="/carte" />} className="h-12 gap-2 rounded-full px-6 font-semibold">
+            Afficher la carte
+            <MapIcon aria-hidden="true" />
+          </Button>
+        </div>
+      </section>
+
+      {verified.length > 0 && <ListingRail title="Titres fonciers vérifiés" items={verified} />}
     </>
   )
 }

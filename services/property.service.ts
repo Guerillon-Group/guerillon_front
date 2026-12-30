@@ -90,12 +90,8 @@ export const propertyService = {
     return response.data
   },
 
-  async addPropertyFeature(propertyId: string, name: string, value?: string): Promise<ApiResponse<PropertyFeature>> {
-    const response = await apiClient.post<ApiResponse<PropertyFeature>>('/property-features', {
-      property_id: propertyId,
-      name,
-      value,
-    })
+  async getFeatures(): Promise<ApiResponse<PropertyFeature[]>> {
+    const response = await apiClient.get<ApiResponse<PropertyFeature[]>>('/property-features')
     return response.data
   },
 

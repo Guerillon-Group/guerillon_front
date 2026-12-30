@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Check, Loader2, PartyPopper } from 'lucide-react'
 
@@ -13,12 +13,22 @@ import { StepType } from '@/components/publish/step-type'
 import { usePropertyMutations } from '@/mutations/usePropertyMutations'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { propertyService } from '@/services/property.service'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { parseApiError } from '@/utils/error.utils'
 
 export function PublishWizard() {
   const [step, setStep] = useState(0)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
   const [showErrors, setShowErrors] = useState(false)
   const [state, setState] = useState<'editing' | 'sending' | 'sent'>('editing')
+
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [missingFeatures, setMissingFeatures] = useState<string[]>([])
+  const userId = useAuthStore((s) => s.user?.id)
+  // Après un échec partiel, un nouvel essai reprend l'annonce déjà créée au lieu d'en créer une seconde.
+  const createdId = useRef<string | null>(null)
+  const uploadedPhotos = useRef(new Set<string>())
 
   const update = useCallback((patch: Partial<Draft>) => {
     setDraft((previous) => ({ ...previous, ...patch }))
@@ -27,7 +37,7 @@ export function PublishWizard() {
   const errors = useMemo(() => stepErrors(draft, step), [draft, step])
   const last = step === steps.length - 1
 
-  const { createProperty, uploadImages, loading: isSubmitting, error: apiSubmitError } = usePropertyMutations()
+  const { createProperty, uploadImages, loading: isSubmitting } = usePropertyMutations()
 
   async function next() {
     if (errors.length > 0) {
@@ -37,8 +47,18 @@ export function PublishWizard() {
     setShowErrors(false)
     if (last) {
       setState('sending')
+      setSubmitError(null)
       try {
-        const createdProperty = await createProperty({
+        // L'API attend les identifiants de son catalogue d'équipements.
+        const catalog = draft.features.length > 0 ? (await propertyService.getFeatures()).data : []
+        const known = catalog.filter((f) => draft.features.includes(f.name))
+        setMissingFeatures(draft.features.filter((name) => !known.some((f) => f.name === name)))
+
+        const payload = {
+          owner_id: userId,
+          feature_ids: known.map((f) => f.id),
+          contact_name: draft.contactName.trim(),
+          contact_phone: draft.contactPhone.trim(),
           title: draft.title || `Propriété à ${draft.city}`,
           description: draft.description,
           property_type_id: draft.property_type_id,
@@ -65,21 +85,33 @@ export function PublishWizard() {
           latitude: draft.lat,
           longitude: draft.lng,
           status: 'available',
-        })
+        }
 
-        if (createdProperty?.id && draft.photos && draft.photos.length > 0) {
-          const filesToUpload = draft.photos
-            .map((p) => p.file)
-            .filter((f): f is File => f instanceof File)
+        if (createdId.current) {
+          await propertyService.updateProperty(createdId.current, payload)
+        } else {
+          const created = await createProperty(payload)
+          if (!created?.id) throw new Error('L’annonce créée ne contient pas d’identifiant.')
+          createdId.current = created.id
+        }
 
-          if (filesToUpload.length > 0) {
-            await uploadImages(createdProperty.id, filesToUpload)
-          }
+        const remaining = draft.photos.filter((p) => p.file && !uploadedPhotos.current.has(p.id))
+        if (remaining.length > 0) {
+          await uploadImages(createdId.current, remaining.map((p) => p.file as File), {
+            firstIsCover: uploadedPhotos.current.size === 0,
+            onUploaded: (index) => uploadedPhotos.current.add(remaining[index].id),
+          })
         }
 
         setState('sent')
         window.scrollTo({ top: 0, behavior: 'smooth' })
       } catch (err) {
+        const message = parseApiError(err).message
+        setSubmitError(
+          createdId.current
+            ? `L’annonce est créée, mais l’envoi n’est pas terminé (${message}). Réessayez pour le compléter.`
+            : message || 'L’annonce n’a pas pu être publiée.',
+        )
         setState('editing')
       }
       return
@@ -95,7 +127,9 @@ export function PublishWizard() {
   }
 
   if (state === 'sent') {
-    return <Sent draft={draft} onRestart={() => {
+    return <Sent draft={draft} missingFeatures={missingFeatures} onRestart={() => {
+      createdId.current = null
+      uploadedPhotos.current.clear()
       setDraft(emptyDraft)
       setStep(0)
       setState('editing')
@@ -113,9 +147,9 @@ export function PublishWizard() {
         {step === 3 && <StepPhotos draft={draft} update={update} />}
         {step === 4 && <StepReview draft={draft} update={update} errors={showErrors ? errors : []} />}
 
-        {apiSubmitError && (
+        {submitError && (
           <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive font-semibold">
-            {apiSubmitError}
+            {submitError}
           </div>
         )}
 
@@ -185,7 +219,7 @@ function ProgressHeader({ step, onGoTo }: { step: number; onGoTo: (target: numbe
   const progress = ((step + 1) / steps.length) * 100
 
   return (
-    <div className="sticky top-16 z-40 border-b border-border bg-background/90 backdrop-blur-md">
+    <div className="sticky top-16 z-40 md:top-20 border-b border-border bg-background/90 backdrop-blur-md">
       <div className="mx-auto w-full max-w-[880px] px-4 pt-8 pb-4 md:px-6">
         <div className="flex items-end justify-between gap-4">
           <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-foreground md:text-3xl">
@@ -235,7 +269,15 @@ function ProgressHeader({ step, onGoTo }: { step: number; onGoTo: (target: numbe
   )
 }
 
-function Sent({ draft, onRestart }: { draft: Draft; onRestart: () => void }) {
+function Sent({
+  draft,
+  missingFeatures,
+  onRestart,
+}: {
+  draft: Draft
+  missingFeatures: string[]
+  onRestart: () => void
+}) {
   return (
     <div className="mx-auto flex w-full max-w-[560px] flex-col items-center px-4 py-24 text-center md:px-6">
       <span className="flex size-14 items-center justify-center rounded-full bg-foreground text-background">
@@ -248,6 +290,11 @@ function Sent({ draft, onRestart }: { draft: Draft; onRestart: () => void }) {
         <span className="font-medium text-foreground">{draft.title}</span> à {draft.district || draft.city} est
         désormais visible. La vérification du titre foncier est lancée : vous recevrez le badge « Vérifié » sous 48 h.
       </p>
+      {missingFeatures.length > 0 && (
+        <p className="mt-3 text-sm text-destructive">
+          Équipements non enregistrés, car absents du catalogue : {missingFeatures.join(', ')}.
+        </p>
+      )}
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <Button nativeButton={false} render={<Link href="/carte" />} className="h-11 rounded-full px-6">

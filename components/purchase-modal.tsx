@@ -23,7 +23,7 @@ import {
 import { AuthModal } from '@/components/auth/auth-modal'
 import { BookingLottieIcon } from '@/components/booking-lottie-icon'
 import { Button } from '@/components/ui/button'
-import { formatPrice, type Listing } from '@/lib/properties'
+import { formatPrice, listingReference, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 import { propertySaleService } from '@/services/property-sale.service'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -41,7 +41,7 @@ type ModalStep = 'dates' | 'price' | 'pending' | 'confirmed' | 'completed' | 'ca
 const purchaseSteps = [
   { id: 'dates', label: "Offre d'achat", hint: 'Acquéreur & Montant' },
   { id: 'price', label: 'Dossier & Devis', hint: 'Récapitulatif des frais' },
-  { id: 'pending', label: "Option d'achat", hint: 'Acompte de réservation' },
+  { id: 'pending', label: "Option d'achat", hint: 'À confirmer' },
   { id: 'confirmed', label: 'Vente validée', hint: 'Transmission notariée' },
 ] as const
 
@@ -62,7 +62,7 @@ function getApiErrorMessage(error: any, fallback: string) {
     ? Object.values(data.errors).flat().filter((message): message is string => typeof message === 'string')
     : []
 
-  return fieldErrors[0] || data?.message || error?.message || fallback
+  return fieldErrors[0] || data?.message || (error?.isAxiosError ? undefined : error?.message) || fallback
 }
 
 export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClose }: PurchaseModalProps) {
@@ -147,7 +147,8 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
     setStep('pending')
   }
 
-  // 3. Confirmer l'acompte d'option via /api/v1/property-sales/{id}/confirm-deposit
+  // Aucun prestataire de paiement n'est branché : aucun acompte n'est prélevé.
+  // 3. Confirmer l'option via /api/v1/property-sales/{id}/confirm-deposit
   const handleConfirmDeposit = async () => {
     if (!sale || !isUuid(sale.id)) {
       setErrorMessage('Dossier d’achat introuvable.')
@@ -165,7 +166,7 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
     } catch (err: any) {
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise : Veuillez vous connecter pour valider le paiement.')
+        setErrorMessage('Authentification requise : Veuillez vous connecter pour valider l’option.')
       } else {
         setErrorMessage(getApiErrorMessage(err, 'L’option d’achat n’a pas pu être validée.'))
       }
@@ -329,7 +330,7 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
               <div className="rounded-2xl border border-border/80 bg-secondary/30 p-5">
                 <h4 className="font-display text-base font-bold text-foreground">{listing.title}</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Réf : MB-{listing.id?.slice(0, 6).toUpperCase() || '84920'} · Prix affiché :{' '}
+                  Réf : {listingReference(listing)} · Prix affiché :{' '}
                   <span className="font-bold text-foreground">{formatPrice(listing)}</span>
                 </p>
               </div>
@@ -407,7 +408,7 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
                 onClick={handleProceedToDeposit}
                 className="h-12 w-full rounded-2xl font-bold text-xs uppercase tracking-wider bg-primary text-primary-foreground shadow-md"
               >
-                Bloquer l&apos;option de réservation ($) →
+                Continuer vers l&apos;option d&apos;achat →
               </Button>
             </div>
           )}
@@ -417,9 +418,9 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
             <div className="flex flex-col gap-6">
               <div className="rounded-3xl border border-border/80 bg-card p-6 text-center">
                 <ShieldCheck className="mx-auto size-10 text-primary" />
-                <h4 className="font-display text-lg font-bold text-foreground mt-3">Option d&apos;achat & Séquestre</h4>
+                <h4 className="font-display text-lg font-bold text-foreground mt-3">Confirmer l&apos;option d&apos;achat</h4>
                 <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-                  En confirmant l&apos;acompte d&apos;option, le logement est temporairement réservé et retiré des visites publiques.
+                  En confirmant l&apos;option, vous demandez la réservation temporaire du bien. Aucun acompte n&apos;est prélevé en ligne.
                 </p>
               </div>
 
@@ -428,7 +429,7 @@ export function PurchaseModal({ listing, variant = 'modal', isOpen = true, onClo
                 disabled={loading}
                 className="h-12 w-full rounded-2xl font-bold text-xs uppercase tracking-wider bg-emerald-600 hover:bg-emerald-700 text-white shadow-md"
               >
-                {loading ? 'Validation en cours...' : 'Valider l’option d’achat ($)'}
+                {loading ? 'Validation en cours...' : 'Valider l’option d’achat'}
               </Button>
             </div>
           )}

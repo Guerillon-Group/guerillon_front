@@ -5,28 +5,28 @@ import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import {
   ArrowUpDown,
   BadgeCheck,
+  Building,
   Building2,
-  ChevronDown,
   Home,
+  Hotel,
   Landmark,
   Minus,
   Plus,
   Ruler,
-  Sparkles,
+  Sprout,
+  Store,
+  Tractor,
   TreePalm,
+  Warehouse,
   X,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
-  accessCatalog,
   activeFilterCount,
-  allCities,
-  amenityCatalog,
   applyFilters,
   defaultFilters,
-  formatBudget,
+  filterOptions,
   labelCatalog,
   priceBounds,
   priceHistogram,
@@ -40,10 +40,17 @@ import { cn } from '@/lib/utils'
 
 const typeIcons: Partial<Record<PropertyType, typeof Home>> = {
   Appartement: Building2,
-  Villa: Sparkles,
+  Villa: TreePalm,
   Maison: Home,
-  Terrain: TreePalm,
+  Studio: Building2,
+  Terrain: Sprout,
+  Ferme: Tractor,
   Bureau: Landmark,
+  Hôtel: Hotel,
+  Entrepôt: Warehouse,
+  'Local commercial': Store,
+  Immeuble: Building,
+  Résidence: Building,
 }
 
 const sections = [
@@ -54,14 +61,19 @@ const sections = [
   { id: 'lieu', label: 'Villes' },
   { id: 'equipements', label: 'Équipements' },
   { id: 'garanties', label: 'Garanties' },
-  { id: 'accessibilite', label: 'Accessibilité' },
 ]
 
 export function AdvancedFilters({
+  pool,
+  ready,
   value,
   onChange,
   className,
 }: {
+  /** Annonces chargées, sur lesquelles portent les filtres. */
+  pool: Listing[]
+  /** Faux tant que les annonces ne sont pas chargées : aucun total n'est alors annoncé. */
+  ready: boolean
   value: Filters
   onChange: (next: Filters) => void
   className?: string
@@ -92,6 +104,8 @@ export function AdvancedFilters({
 
       {open && (
         <FilterPanel
+          pool={pool}
+          ready={ready}
           value={value}
           onClose={() => setOpen(false)}
           onApply={(next) => {
@@ -105,10 +119,14 @@ export function AdvancedFilters({
 }
 
 function FilterPanel({
+  pool,
+  ready,
   value,
   onApply,
   onClose,
 }: {
+  pool: Listing[]
+  ready: boolean
   value: Filters
   onApply: (next: Filters) => void
   onClose: () => void
@@ -116,18 +134,22 @@ function FilterPanel({
   const [draft, setDraft] = useState<Filters>(value)
   const [activeSection, setActiveSection] = useState('transaction')
   const [showAllAmenities, setShowAllAmenities] = useState(false)
-  const [openAccess, setOpenAccess] = useState(draft.access.length > 0)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const results = useMemo(() => applyFilters([], draft).length, [draft])
-  const bounds = priceBounds(draft.transaction)
-  const histogram = useMemo(() => priceHistogram(draft.transaction), [draft.transaction])
+  const results = useMemo(() => applyFilters(pool, draft).length, [pool, draft])
+  const options = useMemo(() => filterOptions(pool), [pool])
+  const poolBounds = useMemo(() => priceBounds(draft.transaction, pool), [draft.transaction, pool])
+  const bounds = { ...poolBounds, max: Math.max(poolBounds.max, draft.priceMin, draft.priceMax ?? 0) }
+  const histogram = useMemo(
+    () => priceHistogram(draft.transaction, pool, bounds.max),
+    [draft.transaction, pool, bounds.max],
+  )
   const peak = Math.max(...histogram.map((b) => b.count), 1)
 
   const set = <K extends keyof Filters>(key: K, next: Filters[K]) =>
     setDraft((d) => ({ ...d, [key]: next }))
 
-  const toggle = (key: 'types' | 'cities' | 'amenities' | 'access' | 'labels', id: string) =>
+  const toggle = (key: 'types' | 'cities' | 'amenities' | 'labels', id: string) =>
     setDraft((d) => {
       const list = d[key] as string[]
       const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
@@ -135,10 +157,7 @@ function FilterPanel({
     })
 
   const setTransaction = (t: Transaction) =>
-    setDraft((d) => {
-      const b = priceBounds(t)
-      return { ...d, transaction: t, priceMin: b.min, priceMax: b.max }
-    })
+    setDraft((d) => (d.transaction === t ? d : { ...d, transaction: t, priceMin: 0, priceMax: null }))
 
   // suit la section visible pour l'index latéral
   useEffect(() => {
@@ -168,8 +187,8 @@ function FilterPanel({
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const amenities = showAllAmenities ? amenityCatalog : amenityCatalog.slice(0, 6)
-  const accessGroups = Array.from(new Set(accessCatalog.map((a) => a.group)))
+  // Un équipement déjà choisi reste visible, même quand la liste est réduite.
+  const amenities = options.amenities.filter((name, i) => showAllAmenities || i < 6 || draft.amenities.includes(name))
 
   return (
     <div className="fixed inset-0 z-[1200] flex items-end justify-center sm:items-center">
@@ -264,9 +283,9 @@ function FilterPanel({
                     : 'Prix de vente affiché, hors frais de notaire.'
               }
             >
-              <div className="flex h-24 items-end gap-[3px]" aria-hidden="true">
+              <div className={cn('flex h-24 items-end gap-[3px]', histogram.every((b) => b.count === 0) && 'hidden')} aria-hidden="true">
                 {histogram.map((b, i) => {
-                  const inside = b.to > draft.priceMin && b.from < draft.priceMax
+                  const inside = b.to > draft.priceMin && b.from < (draft.priceMax ?? Infinity)
                   return (
                     <span
                       key={i}
@@ -274,21 +293,21 @@ function FilterPanel({
                         'flex-1 rounded-t-[3px] transition-colors duration-200',
                         inside ? 'bg-accent' : 'bg-secondary',
                       )}
-                      style={{ height: `${Math.max(6, (b.count / peak) * 100)}%` }}
+                      style={{ height: `${b.count > 0 ? Math.max(12, (b.count / peak) * 100) : 4}%` }}
                     />
                   )
                 })}
               </div>
 
               <SliderPrimitive.Root
-                value={[draft.priceMin, draft.priceMax]}
+                value={[draft.priceMin, draft.priceMax ?? bounds.max]}
                 min={bounds.min}
                 max={bounds.max}
                 step={bounds.step}
                 thumbAlignment="edge"
                 onValueChange={(v) => {
                   const [lo, hi] = v as number[]
-                  setDraft((d) => ({ ...d, priceMin: lo, priceMax: hi }))
+                  setDraft((d) => ({ ...d, priceMin: lo, priceMax: hi >= bounds.max ? null : hi }))
                 }}
                 className="mt-1 w-full"
               >
@@ -310,14 +329,14 @@ function FilterPanel({
                   label="Minimum"
                   value={draft.priceMin}
                   rent={bounds.rent}
-                  onChange={(v) => set('priceMin', Math.min(v, draft.priceMax - bounds.step))}
+                  onChange={(v) => set('priceMin', Math.min(v ?? 0, draft.priceMax ?? Infinity))}
                 />
                 <span className="mt-5 h-px w-4 shrink-0 bg-border" />
                 <BudgetField
                   label="Maximum"
                   value={draft.priceMax}
                   rent={bounds.rent}
-                  onChange={(v) => set('priceMax', Math.max(v, draft.priceMin + bounds.step))}
+                  onChange={(v) => set('priceMax', v && Math.max(v, draft.priceMin))}
                 />
               </div>
             </Section>
@@ -325,9 +344,8 @@ function FilterPanel({
             {/* Type */}
             <Section id="type" title="Type de bien" hint="Plusieurs choix possibles.">
               <div className="flex flex-wrap gap-2">
-                {(Object.keys(typeIcons) as Listing['type'][]).map((t) => {
-                  const Icon = typeIcons[t]
-                  if (!Icon) return null
+                {options.types.map((t) => {
+                  const Icon = typeIcons[t] ?? Building2
                   return (
                     <Chip key={t} active={draft.types.includes(t)} onClick={() => toggle('types', t)}>
                       <Icon className="size-4" aria-hidden="true" />
@@ -371,7 +389,7 @@ function FilterPanel({
             {/* Villes */}
             <Section id="lieu" title="Villes">
               <div className="flex flex-wrap gap-2">
-                {allCities.map((c) => (
+                {options.cities.map((c) => (
                   <Chip key={c} active={draft.cities.includes(c)} onClick={() => toggle('cities', c)}>
                     {c}
                   </Chip>
@@ -386,19 +404,19 @@ function FilterPanel({
               hint="Ce qui compte vraiment au quotidien : énergie, eau, réseau, sécurité."
             >
               <div className="flex flex-wrap gap-2">
-                {amenities.map((a) => (
-                  <Chip key={a.id} active={draft.amenities.includes(a.id)} onClick={() => toggle('amenities', a.id)}>
-                    {a.label}
+                {amenities.map((name) => (
+                  <Chip key={name} active={draft.amenities.includes(name)} onClick={() => toggle('amenities', name)}>
+                    {name}
                   </Chip>
                 ))}
               </div>
-              {amenityCatalog.length > 6 && (
+              {options.amenities.length > 6 && (
                 <button
                   type="button"
                   onClick={() => setShowAllAmenities((v) => !v)}
                   className="mt-3 text-sm font-medium text-foreground underline underline-offset-4 transition-colors hover:text-accent"
                 >
-                  {showAllAmenities ? 'Réduire' : `Afficher les ${amenityCatalog.length - 6} autres`}
+                  {showAllAmenities ? 'Réduire' : `Afficher les ${options.amenities.length} équipements`}
                 </button>
               )}
             </Section>
@@ -430,45 +448,6 @@ function FilterPanel({
               </div>
             </Section>
 
-            {/* Accessibilité */}
-            <Section id="accessibilite" title="" bare>
-              <button
-                type="button"
-                onClick={() => setOpenAccess((v) => !v)}
-                aria-expanded={openAccess}
-                className="flex w-full items-center justify-between gap-4 py-1 text-left"
-              >
-                <span className="font-display text-base font-semibold tracking-tight text-foreground">
-                  Accessibilité
-                </span>
-                <ChevronDown className={cn('size-5 text-muted-foreground transition-transform duration-200', openAccess && 'rotate-180')} />
-              </button>
-
-              {openAccess && (
-                <div className="mt-4 flex flex-col gap-5">
-                  {accessGroups.map((group) => (
-                    <fieldset key={group}>
-                      <legend className="text-xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-                        {group}
-                      </legend>
-                      <div className="mt-3 flex flex-col gap-3">
-                        {accessCatalog
-                          .filter((a) => a.group === group)
-                          .map((a) => (
-                            <label key={a.id} className="flex cursor-pointer items-center gap-3 text-sm text-foreground">
-                              <Checkbox
-                                checked={draft.access.includes(a.id)}
-                                onCheckedChange={() => toggle('access', a.id)}
-                              />
-                              {a.label}
-                            </label>
-                          ))}
-                      </div>
-                    </fieldset>
-                  ))}
-                </div>
-              )}
-            </Section>
           </div>
         </div>
 
@@ -481,7 +460,11 @@ function FilterPanel({
             Tout effacer
           </button>
           <Button onClick={() => onApply(draft)} className="h-11 rounded-full px-6">
-            {results === 0 ? 'Aucun bien' : `Afficher ${results} bien${results > 1 ? 's' : ''}`}
+            {!ready
+              ? 'Appliquer les filtres'
+              : results === 0
+                ? 'Aucun bien trouvé'
+                : `Afficher ${results} bien${results > 1 ? 's' : ''}`}
           </Button>
         </footer>
       </div>
@@ -607,24 +590,36 @@ function BudgetField({
   onChange,
 }: {
   label: string
-  value: number
+  value: number | null
   rent: boolean
-  onChange: (v: number) => void
+  onChange: (v: number | null) => void
 }) {
+  // La saisie n'est prise en compte qu'une fois terminée, pour ne pas corriger chaque chiffre tapé.
+  const [text, setText] = useState<string | null>(null)
+  const commit = () => {
+    if (text === null) return
+    onChange(Math.max(0, Number(text)) || null)
+    setText(null)
+  }
+
   return (
     <label className="flex-1">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span className="mt-1.5 flex items-center rounded-xl border border-border px-3 py-2 focus-within:border-foreground/40">
         <input
           type="number"
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value) || 0)}
+          inputMode="numeric"
+          min={0}
+          placeholder="Sans limite"
+          value={text ?? value ?? ''}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
           className="w-full bg-transparent text-sm font-medium text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
           aria-label={`${label} du budget`}
         />
         <span className="shrink-0 text-xs text-muted-foreground">{rent ? '$/mois' : '$'}</span>
       </span>
-      <span className="sr-only">{formatBudget(value, rent)}</span>
     </label>
   )
 }

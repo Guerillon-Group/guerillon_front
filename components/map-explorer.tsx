@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
   BadgeCheck,
   Bath,
@@ -15,7 +15,9 @@ import {
   Grid2X2,
   Heart,
   LayoutList,
+  Map as MapIcon,
   Maximize,
+  RotateCw,
   Star,
   Wifi,
   X,
@@ -29,13 +31,13 @@ import {
   applyFilters,
   defaultFilters,
   filterChips,
-  priceBounds,
   transactions,
   type Filters,
   type Transaction,
 } from '@/lib/filters'
-import { apiPropertyToListing, formatPrice, type Listing } from '@/lib/properties'
+import { apiPropertyToListing, formatPrice, hasReviews, propertyTypesList, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
+import { searchId, useSavedHydration, useSavedStore, type SavedSearch } from '@/stores/useSavedStore'
 import { propertyService } from '@/services/property.service'
 
 const types = ['Tout', 'Appartement', 'Villa', 'Maison', 'Terrain', 'Bureau'] as const
@@ -53,19 +55,21 @@ export function MapExplorer() {
         : 'Tout'
 
   const [properties, setProperties] = useState<Listing[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filters, setFilters] = useState<Filters>(() => defaultFilters(initialTransaction, []))
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [filters, setFilters] = useState<Filters>(() => defaultFilters(initialTransaction))
   const [active, setActive] = useState<string | null>(null)
   const [showMapMobile, setShowMapMobile] = useState(false)
   const [sortMode, setSortMode] = useState<'date' | 'price'>('date')
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
-  const [savedSearch, setSavedSearch] = useState(false)
   const [page, setPage] = useState(1)
-  const [favorites, setFavorites] = useState<Record<string, boolean>>({})
+  const router = useRouter()
+  const { favorites, searches, toggleFavorite, addSearch, removeSearch } = useSavedStore()
+  useSavedHydration()
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
+    setStatus('loading')
     propertyService
       .getProperties({ per_page: 50 })
       .then((res) => {
@@ -73,19 +77,21 @@ export function MapExplorer() {
         const raw = res.data?.data || []
         const converted = raw.map(apiPropertyToListing)
         setProperties(converted)
+        setStatus('ready')
       })
       .catch((err) => {
         console.warn('Failed to load map properties from API:', err)
-        if (!cancelled) setProperties([])
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (cancelled) return
+        setProperties([])
+        setStatus('error')
+        // Le message d'erreur se trouve dans la liste, masquée sur mobile quand la carte est ouverte.
+        setShowMapMobile(false)
       })
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
 
   useEffect(() => {
     const rawTransaction = searchParams.get('transaction')
@@ -95,10 +101,16 @@ export function MapExplorer() {
         : rawTransaction === 'À vendre'
           ? 'À vendre'
           : 'Tout'
+    const typeParam = propertyTypesList.find((type) => type === searchParams.get('type'))
     const maxPriceParam = searchParams.get('maxPrice') || searchParams.get('priceMax')
 
     setFilters((prev) => {
-      const updated = { ...prev, transaction: transactionParam }
+      // Un loyer et un prix de vente ne se comparent pas : le budget repart à zéro.
+      const updated =
+        prev.transaction === transactionParam
+          ? { ...prev }
+          : { ...prev, transaction: transactionParam, priceMin: 0, priceMax: null }
+      if (typeParam) updated.types = [typeParam]
       if (maxPriceParam && !isNaN(Number(maxPriceParam))) {
         updated.priceMax = Number(maxPriceParam)
       }
@@ -106,22 +118,25 @@ export function MapExplorer() {
     })
   }, [searchParams])
 
-  const filtered = useMemo(() => {
-    let result = applyFilters(properties, filters)
-    if (searchQuery) {
-      result = result.filter((listing) =>
+  const searched = useMemo(
+    () =>
+      properties.filter((listing) =>
         [listing.title, listing.city, listing.district, listing.address].some((value) =>
           value?.toLocaleLowerCase('fr-FR').includes(searchQuery),
         ),
-      )
-    }
+      ),
+    [properties, searchQuery],
+  )
+
+  const filtered = useMemo(() => {
+    let result = applyFilters(searched, filters)
 
     if (sortMode === 'price') {
       result = [...result].sort((a, b) => a.price - b.price)
     }
 
     return result
-  }, [properties, filters, searchQuery, sortMode])
+  }, [searched, filters, sortMode])
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1
   const paginatedListings = useMemo(() => {
@@ -134,12 +149,16 @@ export function MapExplorer() {
     [filtered, properties, active],
   )
   const chips = filterChips(filters)
+  const count = filtered.length
+  const heading =
+    status === 'loading'
+      ? 'Chargement des biens…'
+      : status === 'error'
+        ? 'Annonces indisponibles'
+        : `${count || 'Aucun'} bien${count > 1 ? 's' : ''} ${searchLabel ? `à ${searchLabel}` : count > 1 ? 'disponibles' : 'disponible'}`
 
   const setTransaction = (t: Transaction) =>
-    setFilters((f) => {
-      const b = priceBounds(t, properties)
-      return { ...f, transaction: t, priceMin: b.min, priceMax: b.max }
-    })
+    setFilters((f) => (f.transaction === t ? f : { ...f, transaction: t, priceMin: 0, priceMax: null }))
 
   const setType = (t: (typeof types)[number]) =>
     setFilters((f) => ({
@@ -147,8 +166,24 @@ export function MapExplorer() {
       types: t === 'Tout' ? [] : f.types.includes(t) ? f.types.filter((x) => x !== t) : [...f.types, t],
     }))
 
-  const toggleFavorite = (slug: string) => {
-    setFavorites((prev) => ({ ...prev, [slug]: !prev[slug] }))
+  const currentSearchId = searchId(searchLabel, filters)
+  const savedSearch = searches.some((s) => s.id === currentSearchId)
+
+  const toggleSearch = () => {
+    if (savedSearch) return removeSearch(currentSearchId)
+    const name = [searchLabel, filters.transaction, ...chips.map((c) => c.label)]
+      .filter((part) => part && part !== 'Tout')
+      .join(' · ')
+    addSearch({ id: currentSearchId, name: name || 'Tous les biens', query: searchLabel, filters })
+  }
+
+  const applySearch = (search: SavedSearch) => {
+    setFilters(search.filters)
+    setPage(1)
+    const params = new URLSearchParams()
+    if (search.query) params.set('q', search.query)
+    if (search.filters.transaction !== 'Tout') params.set('transaction', search.filters.transaction)
+    router.push(params.size > 0 ? `/carte?${params}` : '/carte')
   }
 
   return (
@@ -211,6 +246,8 @@ export function MapExplorer() {
           </div>
 
           <AdvancedFilters
+            pool={searched}
+            ready={status === 'ready'}
             value={filters}
             onChange={(f) => {
               setFilters(f)
@@ -270,7 +307,7 @@ export function MapExplorer() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 px-4 py-4 md:px-6">
             <div>
               <h1 className="font-display text-xl font-bold tracking-tight text-foreground md:text-2xl">
-                {filtered.length} bien{filtered.length > 1 ? 's' : ''} {searchLabel ? `à ${searchLabel}` : 'disponibles'}
+                {heading}
               </h1>
               <p className="mt-0.5 text-xs text-muted-foreground md:text-sm">
                 Réservez votre séjour ou trouvez votre prochain bien d&apos;exception.
@@ -282,7 +319,7 @@ export function MapExplorer() {
               <Button
                 variant={savedSearch ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setSavedSearch((v) => !v)}
+                onClick={toggleSearch}
                 className="rounded-full border-border text-xs gap-1.5"
               >
                 {savedSearch ? (
@@ -299,6 +336,26 @@ export function MapExplorer() {
               </Button>
             </div>
           </div>
+
+          {searches.length > 0 && (
+            <ul aria-label="Recherches enregistrées" className="flex flex-wrap gap-2 border-b border-border/60 px-4 py-2.5 md:px-6">
+              {searches.map((search) => (
+                <li key={search.id} className="flex items-center rounded-full bg-secondary text-xs font-medium text-foreground">
+                  <button type="button" onClick={() => applySearch(search)} className="max-w-56 truncate py-1 pl-3">
+                    {search.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeSearch(search.id)}
+                    aria-label={`Supprimer la recherche ${search.name}`}
+                    className="px-2.5 py-1 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {/* Sub Header: Sort Options & View Layout Switcher */}
           <div className="flex items-center justify-between border-b border-border/60 bg-card/40 px-4 py-2.5 text-xs text-muted-foreground md:px-6">
@@ -359,7 +416,20 @@ export function MapExplorer() {
 
           {/* Listings List / Grid */}
           <div className="flex-1 px-4 py-4 md:px-6">
-            {loading ? (
+            {status === 'error' ? (
+              <div role="alert" className="my-8 flex flex-col items-center gap-4 rounded-2xl bg-secondary px-6 py-14 text-center">
+                <div>
+                  <p className="text-base font-semibold text-foreground">Les annonces n’ont pas pu être chargées</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Vérifiez votre connexion, puis réessayez. Vos filtres sont conservés.
+                  </p>
+                </div>
+                <Button variant="outline" className="h-11 rounded-xl px-5" onClick={() => setAttempt((n) => n + 1)}>
+                  <RotateCw aria-hidden="true" />
+                  Réessayer
+                </Button>
+              </div>
+            ) : status === 'loading' ? (
               <div className="flex h-64 items-center justify-center">
                 <p className="animate-pulse text-sm text-muted-foreground">Chargement des biens...</p>
               </div>
@@ -376,13 +446,17 @@ export function MapExplorer() {
                     key={listing.slug}
                     listing={listing}
                     isActive={active === listing.slug}
-                    isFavorite={!!favorites[listing.slug]}
+                    isFavorite={favorites.includes(listing.slug)}
                     onToggleFavorite={() => toggleFavorite(listing.slug)}
                     onMouseEnter={() => setActive(listing.slug)}
                     onFocus={() => setActive(listing.slug)}
                   />
                 ))}
               </div>
+            ) : properties.length === 0 ? (
+              <p className="my-8 rounded-2xl bg-secondary px-6 py-14 text-center text-sm text-foreground">
+                Aucune annonce n’est publiée pour le moment.
+              </p>
             ) : (
               <div className="my-12 p-10 text-center rounded-2xl border border-dashed border-border bg-card/30">
                 <p className="text-base font-semibold text-foreground">Aucun bien ne correspond à vos filtres</p>
@@ -403,7 +477,7 @@ export function MapExplorer() {
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div className="mt-auto border-t border-border bg-card/20 px-4 py-4 md:px-6">
+            <div className="mt-auto border-t border-border bg-card/20 px-4 pt-4 pb-20 md:px-6 lg:pb-4">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <Button
                   variant="outline"
@@ -452,7 +526,7 @@ export function MapExplorer() {
         {/* RIGHT COLUMN: Interactive Full-Height Map */}
         <main
           className={cn(
-            'relative h-full flex-1 bg-secondary/30 transition-all duration-300',
+            'relative isolate h-full flex-1 bg-secondary/30 transition-all duration-300',
             showMapMobile ? 'block' : 'hidden lg:block',
           )}
         >
@@ -466,24 +540,34 @@ export function MapExplorer() {
 
           {/* Active Hover Floating Card on Map */}
           {activeListing && (
-            <div className="absolute inset-x-4 bottom-6 z-[500] md:left-6 md:right-auto md:w-[360px]">
+            <div className="absolute inset-x-4 bottom-20 z-[500] lg:bottom-6 md:left-6 md:right-auto md:w-[360px]">
               <ActiveCard listing={activeListing} onClose={() => setActive(null)} />
             </div>
           )}
         </main>
 
         {/* Mobile Floating Toggle Button */}
-        <div className="fixed bottom-6 left-1/2 z-[600] -translate-x-1/2 lg:hidden">
+        <div className={cn('fixed bottom-24 left-1/2 z-40 -translate-x-1/2 md:bottom-6 lg:hidden', status === 'error' && 'hidden')}>
           <Button
             onClick={() => setShowMapMobile((v) => !v)}
             className="rounded-full bg-foreground px-6 py-3 text-xs font-bold text-background shadow-2xl transition-transform hover:scale-105 active:scale-95"
           >
-            {showMapMobile ? '📋 Voir la liste' : `🗺️ Voir la carte (${filtered.length})`}
+            {showMapMobile ? (
+              <LayoutList className="size-4" aria-hidden="true" />
+            ) : (
+              <MapIcon className="size-4" aria-hidden="true" />
+            )}
+            {showMapMobile ? 'Voir la liste' : status === 'ready' ? `Voir la carte (${count})` : 'Voir la carte'}
           </Button>
         </div>
       </div>
     </div>
   )
+}
+
+/** Vrai seulement si l'annonce déclare elle-même un accès Internet. */
+function hasInternet(listing: Listing) {
+  return [...listing.features, ...listing.amenities].some((item) => /internet|wi-?fi/i.test(item))
 }
 
 function safeText(val: any, fallback: string = ''): string {
@@ -567,11 +651,13 @@ function HorizontalPropertyCard({
             <span className="truncate font-medium">
               {safeText(listing.type, 'Appartement')} à {safeText(listing.district, 'Centre-Ville')}, {safeText(listing.city, 'Goma')}
             </span>
-            <div className="flex items-center gap-1 shrink-0 font-semibold text-foreground">
-              <Star className="size-3.5 fill-amber-400 text-amber-400" />
-              <span>{listing.rating ? listing.rating.toFixed(1) : '4.9'}</span>
-              <span className="text-muted-foreground">({listing.reviews || 24})</span>
-            </div>
+            {hasReviews(listing) && (
+              <div className="flex items-center gap-1 shrink-0 font-semibold text-foreground">
+                <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                <span>{listing.rating.toFixed(1)}</span>
+                <span className="text-muted-foreground">({listing.reviews})</span>
+              </div>
+            )}
           </div>
 
           {/* Title */}
@@ -597,10 +683,12 @@ function HorizontalPropertyCard({
               <Maximize className="size-3.5 text-foreground/70" />
               {listing.surface} m²
             </span>
-            <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-              <Wifi className="size-3.5" />
-              Wi-Fi inclus
-            </span>
+            {hasInternet(listing) && (
+              <span className="flex items-center gap-1 font-medium text-foreground">
+                <Wifi className="size-3.5" aria-hidden="true" />
+                Internet
+              </span>
+            )}
           </div>
         </div>
 

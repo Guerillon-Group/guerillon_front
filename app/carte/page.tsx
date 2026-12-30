@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function MapPage() {
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <div className="flex h-[calc(100dvh-4rem)] flex-col md:h-dvh overflow-hidden">
       <SiteHeader />
       <MapExplorer />
     </div>

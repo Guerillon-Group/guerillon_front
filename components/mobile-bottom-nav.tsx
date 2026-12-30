@@ -57,7 +57,8 @@ export function MobileBottomNav({ onOpenAuth }: MobileBottomNavProps) {
       : []),
   ]
 
-  if (!mounted) return null
+  // Le formulaire de publication a sa propre barre d'actions en bas de l'écran.
+  if (!mounted || (isAuthenticated && pathname === '/publier')) return null
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 md:hidden">
@@ -116,13 +117,13 @@ export function MobileBottomNav({ onOpenAuth }: MobileBottomNavProps) {
               )}
             >
               <div className="relative">
-                {/* <item.icon
+                <item.icon
                   className={cn(
                     'size-5 transition-transform duration-200',
                     isActive && 'scale-110 text-[#16381e] stroke-[2.5]',
                   )}
                 />
-                {item.badge && (
+                {/* {item.badge && (
                   <span className="absolute -top-1 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
                     {item.badge}
                   </span>

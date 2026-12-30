@@ -1,5 +1,7 @@
 export function resolveImageUrl(url?: string | null): string {
-  if (!url) return '/placeholder.svg'
+  // Images de remplacement servies par le front, pas par l'API.
+  if (!url || url.endsWith('/images/placeholder.png')) return '/placeholder.svg'
+  if (url.startsWith('/placeholder')) return url
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
     return url
   }

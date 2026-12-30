@@ -18,8 +18,7 @@ export interface PropertyFeature {
   id: string
   property_id?: string
   name: string
-  code?: string
-  value?: string
+  slug?: string
 }
 
 export interface PropertyImage {
@@ -85,9 +84,11 @@ export interface Property {
   neighborhood?: string
   latitude?: number
   longitude?: number
-  status: 'draft' | 'published' | 'pending' | 'archived'
+  status: 'draft' | 'published' | 'pending' | 'archived' | 'available' | 'sold' | 'rented' | 'suspended'
   is_featured?: boolean
   is_verified?: boolean
+  verified?: boolean
+  created_by?: string
   type?: PropertyType
   category?: PropertyCategory
   country?: WorldCountry
@@ -136,6 +137,9 @@ export interface CreatePropertyPayload {
   neighborhood?: string
   district?: string
   postal_code?: string
+  feature_ids?: string[]
+  contact_name?: string
+  contact_phone?: string
   latitude?: number
   longitude?: number
   status?: string

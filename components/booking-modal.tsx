@@ -10,7 +10,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  CreditCard,
   Key,
   Lock,
   MapPin,
@@ -42,7 +41,7 @@ type ModalStep = 'dates' | 'price' | 'pending' | 'confirmed' | 'checked_in' | 'c
 const bookingSteps = [
   { id: 'dates', label: 'Votre séjour', hint: 'Dates et voyageurs' },
   { id: 'price', label: 'Votre devis', hint: 'Montant détaillé' },
-  { id: 'pending', label: 'Votre option', hint: 'Paiement sécurisé' },
+  { id: 'pending', label: 'Votre option', hint: 'À confirmer' },
   { id: 'confirmed', label: 'Votre arrivée', hint: 'Séjour confirmé' },
 ] as const
 
@@ -65,7 +64,7 @@ function getApiErrorMessage(error: any, fallback: string) {
     ? Object.values(data.errors).flat().filter((message): message is string => typeof message === 'string')
     : []
 
-  return fieldErrors[0] || data?.message || error?.message || fallback
+  return fieldErrors[0] || data?.message || (error?.isAxiosError ? undefined : error?.message) || fallback
 }
 
 export function BookingModal({ listing, variant = 'modal', isOpen = true, onClose }: BookingModalProps) {
@@ -153,11 +152,10 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
     } catch (err: any) {
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise (Erreur HTTP 401) : Veuillez vous connecter à votre compte pour réserver ce logement.')
+        setErrorMessage('Connexion requise : veuillez vous connecter à votre compte pour réserver ce logement.')
       } else {
-        console.warn('Check availability endpoint error:', err)
+        setErrorMessage(getApiErrorMessage(err, 'La disponibilité n’a pas pu être vérifiée. Veuillez réessayer.'))
       }
-      await handleCalculatePrice()
     } finally {
       setLoading(false)
     }
@@ -167,7 +165,9 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
   const handleCalculatePrice = async () => {
     setLoading(true)
     setErrorMessage(null)
+    setPriceBreakdown(null)
 
+    // Le devis vient uniquement de l'API : aucun montant n'est estimé côté client.
     try {
       const res = await bookingService.calculatePrice({
         property_id: listing.id as string,
@@ -176,56 +176,19 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
         guest_count: guestCount,
       })
 
-      if (res.success && res.data) {
-        setPriceBreakdown(res.data)
-      } else {
-        fallbackPriceBreakdown()
-      }
+      if (!res.success || !res.data) throw new Error('Le devis n’a pas pu être calculé. Veuillez réessayer.')
+      setPriceBreakdown(res.data)
       setStep('price')
     } catch (err: any) {
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise (Erreur HTTP 401) : Veuillez vous connecter à votre compte pour réserver ce logement.')
+        setErrorMessage('Connexion requise : veuillez vous connecter à votre compte pour réserver ce logement.')
       } else {
-        console.warn('Calculate price fallback:', err)
+        setErrorMessage(getApiErrorMessage(err, 'Le devis n’a pas pu être calculé. Veuillez réessayer.'))
       }
-      fallbackPriceBreakdown()
-      setStep('price')
     } finally {
       setLoading(false)
     }
-  }
-
-  const fallbackPriceBreakdown = () => {
-    const start = new Date(checkInDate)
-    const end = new Date(checkOutDate)
-    const nightCount = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)))
-    const basePrice = listing.price || 100
-    const nightsTotal = nightCount * basePrice
-    const cleaningFee = 30
-    const securityDeposit = 150
-    const extraGuestFee = guestCount > 2 ? (guestCount - 2) * 20 : 0
-    const subtotal = nightsTotal + cleaningFee + extraGuestFee
-    const serviceFee = Math.round(subtotal * 0.05 * 100) / 100
-    const totalPrice = subtotal + serviceFee
-
-    setPriceBreakdown({
-      night_count: nightCount,
-      base_price_per_night: basePrice,
-      daily_breakdown: Array.from({ length: nightCount }).map((_, i) => {
-        const d = new Date(start)
-        d.setDate(d.getDate() + i)
-        return { date: d.toISOString().split('T')[0], price: basePrice, is_custom: false }
-      }),
-      nights_total: nightsTotal,
-      cleaning_fee: cleaningFee,
-      security_deposit: securityDeposit,
-      extra_guest_fee: extraGuestFee,
-      subtotal,
-      service_fee: serviceFee,
-      total_price: totalPrice,
-      currency_id: listing.currency || 'USD',
-    })
   }
 
   // 3. Create Pending Booking
@@ -246,8 +209,14 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
     //   return
     // }
 
+    if (!priceBreakdown) {
+      setErrorMessage('Le devis est absent. Vérifiez de nouveau vos dates avant de réserver.')
+      setStep('dates')
+      setLoading(false)
+      return
+    }
+
     const bookingRef = `BK-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
-    const totalPrice = priceBreakdown ? priceBreakdown.total_price : listing.price
     const resolvedOwnerId = listing.ownerId || listing.agentId || user?.id
 
     try {
@@ -259,7 +228,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
         check_in_date: checkInDate,
         check_out_date: checkOutDate,
         guest_count: guestCount,
-        total_price: totalPrice,
+        total_price: priceBreakdown.total_price,
       })
 
       if (!res.data || !isUuid(res.data.id)) {
@@ -282,7 +251,8 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
     }
   }
 
-  // 4. Confirm Payment
+  // 4. Confirmer la réservation. Aucun prestataire de paiement n'est branché :
+  // l'API passe la réservation à « confirmed » sans qu'aucun montant soit prélevé.
   const handleConfirmPayment = async () => {
     if (!booking || !isUuid(booking.id)) {
       setErrorMessage('Identifiant de réservation invalide. Créez une nouvelle réservation avant de poursuivre.')
@@ -293,16 +263,16 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
 
     try {
       const res = await bookingService.confirmPayment(booking.id)
-      if (!res.data) throw new Error('La confirmation de paiement ne contient aucune réservation.')
+      if (!res.data) throw new Error('La confirmation ne contient aucune réservation.')
       setBooking(res.data)
       setStep('confirmed')
-      setSuccessMessage('Paiement confirmé avec succès ! Votre séjour est validé.')
+      setSuccessMessage('Réservation confirmée. Aucun paiement n’a été prélevé en ligne.')
     } catch (err: any) {
       if (err.response?.status === 401) {
         setAuthError(true)
-        setErrorMessage('Authentification requise (Erreur HTTP 401) : Veuillez vous connecter pour confirmer le paiement.')
+        setErrorMessage('Connexion requise : veuillez vous connecter pour confirmer la réservation.')
       } else {
-        setErrorMessage(getApiErrorMessage(err, 'Le paiement n’a pas pu être confirmé.'))
+        setErrorMessage(getApiErrorMessage(err, 'La réservation n’a pas pu être confirmée.'))
       }
     } finally {
       setLoading(false)
@@ -343,7 +313,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
       if (!res.data) throw new Error('La réponse de check-out est incomplète.')
       setBooking(res.data)
       setStep('completed')
-      setSuccessMessage('Check-out effectué. Séjour clôturé avec succès et avis débloqué !')
+      setSuccessMessage('Check-out effectué. Séjour clôturé avec succès.')
     } catch (err: any) {
       setErrorMessage(getApiErrorMessage(err, 'Le check-out n’a pas pu être effectué.'))
     } finally {
@@ -493,7 +463,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                 <Lock className="size-5 text-amber-600 shrink-0" />
                 <div>
                   <p className="font-bold text-xs uppercase tracking-wider">Connexion requise</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Vous devez être connecté avec un compte client pour effectuer la réservation et le paiement.</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Vous devez être connecté avec un compte client pour effectuer la réservation.</p>
                 </div>
               </div>
               <button
@@ -530,7 +500,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                 <div className="min-w-0">
                   <h4 className="font-display text-base font-bold text-foreground truncate">{listing.title}</h4>
                   <p className="mt-1 text-xs text-muted-foreground">{listing.district}, {listing.city}</p>
-                  <p className="mt-2 text-sm font-bold text-[#16381e]">{formatPrice(listing)} <span className="text-xs font-medium text-muted-foreground">/ nuit</span></p>
+                  <p className="mt-2 text-sm font-bold text-[#16381e]">{formatPrice(listing)}</p>
                 </div>
               </div>
 
@@ -674,7 +644,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                   {formatTimer(timeLeft)}
                 </span> */}
                 <p className="relative mt-3 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                  Votre logement est retenu. Sans paiement dans ce délai, les dates seront de nouveau disponibles.
+                  Votre logement est retenu. Sans confirmation sous 15 minutes, les dates seront de nouveau disponibles.
                 </p>
               </div>
 
@@ -690,9 +660,10 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                   disabled={loading}
                   className="h-12 w-full rounded-2xl bg-[#16381e] font-bold text-sm text-white shadow-[0_12px_24px_rgba(22,56,30,0.2)] hover:bg-[#214c2b]"
                 >
-                  <CreditCard className="mr-2 size-4" />
-                  {loading ? 'Traitement du paiement...' : 'Confirmer et payer'}
+                  <Check className="mr-2 size-4" />
+                  {loading ? 'Confirmation...' : 'Confirmer la réservation'}
                 </Button>
+                <p className="text-xs text-muted-foreground">Aucun paiement n&apos;est prélevé en ligne.</p>
 
                 <button
                   type="button"
@@ -744,7 +715,7 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
               {/* Status Timeline Progress */}
               <div className="flex items-center justify-between text-xs font-semibold px-2">
                 <div className="flex items-center gap-1.5 text-emerald-600">
-                  <CheckCircle2 className="size-4" /> Paid
+                  <CheckCircle2 className="size-4" /> Confirmée
                 </div>
                 <ArrowRight className="size-3 text-muted-foreground" />
                 <div className={cn('flex items-center gap-1.5', step !== 'confirmed' ? 'text-emerald-600' : 'text-muted-foreground')}>
@@ -785,9 +756,9 @@ export function BookingModal({ listing, variant = 'modal', isOpen = true, onClos
                 {step === 'completed' && (
                   <div className="flex flex-col items-center text-center p-4 rounded-xl bg-card border border-border gap-2">
                     <Sparkles className="size-6 text-amber-500" />
-                    <p className="font-bold text-sm text-foreground">Séjour Clôturé & Évaluation Débloquée ⭐️</p>
+                    <p className="font-bold text-sm text-foreground">Séjour clôturé</p>
                     <p className="text-xs text-muted-foreground">
-                      Le statut est désormais `COMPLETED`. Le propriétaire recevra le Payout en séquestre et le voyageur peut rédiger une évaluation officielle.
+                      Votre séjour est terminé. Merci d&apos;avoir choisi MBIYO.
                     </p>
                   </div>
                 )}

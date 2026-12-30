@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ArrowRight, CheckCircle2, AlertCircle, Mail, Phone, ShieldCheck } from 'lucide-react'
 
+import { ForgotPasswordForm, RegisterForm } from '@/components/auth/account-forms'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -32,7 +33,8 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [countryCode, setCountryCode] = useState('+243')
-  const [step, setStep] = useState<'input' | 'otp' | 'success'>('input')
+  const [step, setStep] = useState<'input' | 'otp' | 'register' | 'forgot' | 'success'>('input')
+  const [notice, setNotice] = useState<string | null>(null)
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', ''])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -60,6 +62,14 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
       document.body.appendChild(script)
     }
   }, [])
+
+  const finish = () => {
+    setStep('success')
+    setTimeout(() => {
+      onOpenChange(false)
+      setStep('input')
+    }, 1500)
+  }
 
   // Déclencher la connexion avec Google
   const handleGoogleLogin = async () => {
@@ -194,11 +204,32 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
 
         <div className="p-6">
           {/* Message d'erreur s'il y en a un */}
-          {(errorMessage || error?.message) && (
+          {(step === 'input' || step === 'otp') && (errorMessage || error?.message) && (
             <div className="mb-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs font-medium text-red-600 border border-red-200">
               <AlertCircle className="size-4 shrink-0" />
               <span>{errorMessage || error?.message}</span>
             </div>
+          )}
+
+          {step === 'register' && <RegisterForm onSuccess={finish} onBack={() => setStep('input')} />}
+
+          {step === 'forgot' && (
+            <ForgotPasswordForm
+              initialEmail={email}
+              onBack={() => setStep('input')}
+              onDone={() => {
+                setPassword('')
+                setErrorMessage(null)
+                setNotice('Mot de passe modifié. Vous pouvez vous connecter.')
+                setStep('input')
+              }}
+            />
+          )}
+
+          {step === 'input' && notice && (
+            <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-700">
+              {notice}
+            </p>
           )}
 
           {step === 'input' && (
@@ -350,6 +381,15 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
                   )}
                 </Button>
               </form>
+
+              <div className="flex items-center justify-between text-xs font-semibold text-[#16381e]">
+                <button type="button" onClick={() => setStep('register')} className="underline underline-offset-4">
+                  Créer un compte
+                </button>
+                <button type="button" onClick={() => setStep('forgot')} className="underline underline-offset-4">
+                  Mot de passe oublié ?
+                </button>
+              </div>
 
               <p className="text-center text-[11px] text-muted-foreground flex items-center justify-center gap-1">
                 <ShieldCheck className="size-3.5 text-[#c5a059]" />
