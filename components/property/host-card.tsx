@@ -1,11 +1,13 @@
 'use client'
 
 import Image from 'next/image'
+import Link from 'next/link'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Mail, MessageCircle, Phone } from 'lucide-react'
+import { ChevronDown, Mail, MessageCircle, Phone, Send } from 'lucide-react'
 
 import type { Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 const CONTACT_EMAIL = 'contact@mbiyo-realestate.com'
 const linkClass =
@@ -14,6 +16,8 @@ const linkClass =
 /** Contact du bien, posé sur la grande photo ; il s'ouvre sur les moyens de le joindre. */
 export function HostCard({ listing, className }: { listing: Listing; className?: string }) {
   const { agent } = listing
+  const userId = useAuthStore((state) => state.user?.id)
+  const recipient = listing.agentId || listing.ownerId
   // Numéro de l'agent ou du propriétaire, sinon celui de l'agence s'il est configuré.
   const phone = agent.phone || process.env.NEXT_PUBLIC_CONTACT_PHONE
 
@@ -42,6 +46,12 @@ export function HostCard({ listing, className }: { listing: Listing; className?:
             <Popover.Description className="px-3 pb-2 text-sm text-muted-foreground">
               {agent.role}, {agent.agency}
             </Popover.Description>
+            {recipient && recipient !== userId && (
+              <Link href={`/messages?bien=${listing.slug}`} className={linkClass}>
+                <Send className="size-5 text-primary" strokeWidth={1.75} aria-hidden="true" />
+                Écrire dans la messagerie
+              </Link>
+            )}
             {phone && (
               <>
                 <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={linkClass}>

@@ -4,19 +4,21 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Building2, CircleHelp, Heart, LayoutDashboard, LogIn, LogOut, Map as MapIcon, Menu, Plus, User } from 'lucide-react'
+import { Building2, CircleHelp, Heart, LayoutDashboard, LogIn, LogOut, Map as MapIcon, Menu, MessageCircle, Plus, User } from 'lucide-react'
 
 import { AuthModal } from '@/components/auth/auth-modal'
 import { CreateAgencyModal } from '@/components/agency/create-agency-modal'
 import { MobileBottomNav } from '@/components/mobile-bottom-nav'
 import { Brand } from '@/components/brand'
+import { UnreadBadge } from '@/components/messages/unread-badge'
+import { useMessageSync } from '@/hooks/useMessageSync'
 import { cn, resolveImageUrl } from '@/lib/utils'
 import { useAuthStore } from '@/stores/useAuthStore'
 
 const nav = [
   { href: '/', label: 'Accueil' },
   { href: '/carte', label: 'Explorer la carte' },
-  // { href: '/messages', label: 'Messages', badge: '1', requiresAuth: true },
+  { href: '/messages', label: 'Messages', requiresAuth: true },
   { href: '/tableau-de-bord', label: 'Tableau de bord', requiresAuth: true },
 ]
 
@@ -33,6 +35,7 @@ export function SiteHeader() {
   const [mounted, setMounted] = useState(false)
   const { user, isAuthenticated, isInitialized, initializeAuth, logout } = useAuthStore()
   const signedIn = mounted && isAuthenticated
+  useMessageSync(signedIn ? user?.id : undefined, pathname === '/messages' ? 8 : 60)
 
   useEffect(() => {
     setMounted(true)
@@ -95,6 +98,7 @@ export function SiteHeader() {
                   )}
                 >
                   {item.label}
+                  {item.href === '/messages' && <UnreadBadge className="ml-2" />}
                 </Link>
               )
             })}
@@ -152,6 +156,11 @@ export function SiteHeader() {
                       <Link href="/tableau-de-bord" onClick={() => setMenuOpen(false)} className={menuItemClass}>
                         <LayoutDashboard className="size-4" aria-hidden="true" />
                         Tableau de bord
+                      </Link>
+                      <Link href="/messages" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                        <MessageCircle className="size-4" aria-hidden="true" />
+                        Messages
+                        <UnreadBadge className="ml-auto" />
                       </Link>
                       <Link href="/publier" onClick={() => setMenuOpen(false)} className={menuItemClass}>
                         <Plus className="size-4" aria-hidden="true" />

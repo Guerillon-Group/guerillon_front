@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Compass, Home, MessageSquare, Plus, User } from 'lucide-react'
+import { Compass, Home, MessageCircle, Plus, User } from 'lucide-react'
 
+import { UnreadBadge } from '@/components/messages/unread-badge'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/useAuthStore'
 
@@ -42,12 +43,11 @@ export function MobileBottomNav({ onOpenAuth }: MobileBottomNavProps) {
     },
     ...(isAuthenticated
       ? [
-        // {
-        //   href: '/messages',
-        //   label: 'Messages',
-        //   icon: MessageSquare,
-        //   badge: '1',
-        // },
+        {
+          href: '/messages',
+          label: 'Messages',
+          icon: MessageCircle,
+        },
         {
           href: '/tableau-de-bord',
           label: 'Espace',
@@ -123,11 +123,7 @@ export function MobileBottomNav({ onOpenAuth }: MobileBottomNavProps) {
                     isActive && 'scale-110 text-[#16381e] stroke-[2.5]',
                   )}
                 />
-                {/* {item.badge && (
-                  <span className="absolute -top-1 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
-                    {item.badge}
-                  </span>
-                )} */}
+                {item.href === '/messages' && <UnreadBadge className="absolute -top-2 left-3" />}
               </div>
               <span
                 className={cn(

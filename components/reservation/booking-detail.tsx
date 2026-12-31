@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Mail, Printer, Star } from 'lucide-react'
+import { ArrowLeft, Mail, MessageCircle, Printer, Star } from 'lucide-react'
 
 import { FormDialog, LoadError, Skeleton, StatusText, TextField } from '@/components/dashboard/dashboard-ui'
 import { ListingPhoto } from '@/components/listing-photo'
@@ -209,6 +209,12 @@ export function BookingDetail({ id }: { id: string }) {
         {canReview && (
           <Button type="button" className={buttonClass} onClick={() => setDialog('review')}>
             Donner mon avis
+          </Button>
+        )}
+        {booking.owner_id && booking.client_id && booking.owner_id !== booking.client_id && (
+          <Button nativeButton={false} render={<Link href={`/messages?reservation=${booking.id}`} />} variant="outline" className={outlineClass}>
+            <MessageCircle className="size-4" aria-hidden="true" />
+            {isHost ? 'Écrire au voyageur' : 'Écrire au propriétaire'}
           </Button>
         )}
         <Button type="button" variant="outline" className={outlineClass} onClick={() => window.print()}>

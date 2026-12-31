@@ -1,484 +1,295 @@
 'use client'
 
-import { useState } from 'react'
-import Image from 'next/image'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import {
-  Calendar,
-  Check,
-  ChevronRight,
-  Globe,
-  Image as ImageIcon,
-  Info,
-  MapPin,
-  MoreHorizontal,
-  Search,
-  Send,
-  SlidersHorizontal,
-  Smile,
-  Star,
-  User,
-  X,
-} from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { MapPin } from 'lucide-react'
 
+import { LoadError, Skeleton } from '@/components/dashboard/dashboard-ui'
+import { ListingPhoto } from '@/components/listing-photo'
 import { Button } from '@/components/ui/button'
+import { groupMessages, otherParticipant } from '@/lib/messages'
+import { apiPropertyToListing, priceParts, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
+import { bookingService } from '@/services/booking.service'
+import { propertyService } from '@/services/property.service'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { useMessageStore, type Outgoing } from '@/stores/useMessageStore'
+import { ConversationList, type ConversationRow } from './conversation-list'
+import { Thread } from './thread'
 
-type Message = {
-  id: string
-  sender: 'user' | 'agent'
-  text: string
-  time: string
-  imageUrl?: string
-  read?: boolean
-  reaction?: string
+/** Conversation demandée depuis une annonce ou une réservation, créée au premier envoi. */
+type Target = { key: string; other: string; propertyId?: string; bookingId?: string }
+
+const NO_TARGET = 'Cette conversation ne peut pas être ouverte. Le bien ou la réservation n’est plus accessible.'
+
+const go = (query: string, replace = false) =>
+  window.history[replace ? 'replaceState' : 'pushState'](null, '', `/messages${query}`)
+
+async function findTarget(slug: string | null, bookingId: string | null, userId: string): Promise<{ target: Omit<Target, 'key'>; listing?: Listing }> {
+  if (slug) {
+    const { data } = await propertyService.getProperty(slug)
+    const listing = apiPropertyToListing(data)
+    const other = listing.agentId || listing.ownerId
+    if (!other || !listing.id) throw new Error(NO_TARGET)
+    if (other === userId) throw new Error('Ce bien est le vôtre : les demandes des visiteurs arriveront ici.')
+    return { target: { other: String(other), propertyId: listing.id }, listing }
+  }
+  const { data } = await bookingService.getBooking(bookingId!)
+  const other = data.client_id === userId ? data.owner_id : data.client_id
+  if (!other || other === userId) throw new Error(NO_TARGET)
+  return { target: { other, propertyId: data.property_id || data.property?.id, bookingId: data.id } }
 }
-
-type Conversation = {
-  id: string
-  agentName: string
-  agentAvatar: string
-  agentRole: string
-  propertyTitle: string
-  propertySlug: string
-  propertyImage: string
-  city: string
-  district: string
-  price: string
-  statusText: string
-  statusColor: 'green' | 'orange' | 'blue'
-  checkIn: string
-  checkOut: string
-  lastMessage: string
-  lastMessageTime: string
-  unread: boolean
-  messages: Message[]
-}
-
-const EMOJI_REACTIONS = ['👍', '❤️', '👏', '😂', '😊']
 
 export function MessagingCenter() {
-  const [conversations, setConversations] = useState<Conversation[]>([])
-  const [activeConvId, setActiveConvId] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'all' | 'unread'>('all')
-  const [inputText, setInputText] = useState('')
-  const [hoveredMsgId, setHoveredMsgId] = useState<string | null>(null)
-  const [showRightSidebar, setShowRightSidebar] = useState(true)
+  const params = useSearchParams()
+  const conversationId = params.get('c')
+  const slug = params.get('bien')
+  const bookingId = params.get('reservation')
+  const targetKey = slug ? `bien:${slug}` : bookingId ? `reservation:${bookingId}` : null
 
-  const activeConv = conversations.find((c) => c.id === activeConvId) || conversations[0]
+  const userId = useAuthStore((state) => state.user?.id) ?? ''
+  const { status, stale, conversations, messages, outgoing, people, listings, syncedAt } = useMessageStore()
+  const { sync, loadDetails, addListing, startConversation, send, markRead } = useMessageStore.getState()
 
-  const filteredConversations = conversations.filter((c) => {
-    if (filter === 'unread') return c.unread
-    return true
-  })
+  const [target, setTarget] = useState<Target | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
 
-  function handleSendMessage() {
-    if (!inputText.trim() || !activeConv) return
+  const ready = status === 'ready'
+  const threads = useMemo(() => groupMessages(messages), [messages])
 
-    const newMsg: Message = {
-      id: `msg-${Date.now()}`,
-      sender: 'user',
-      text: inputText,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      read: false,
+  // Noms et annonces, que la liste des conversations ne contient pas.
+  useEffect(() => {
+    if (!ready) return
+    const mine = conversations.map((item) => otherParticipant(item, userId))
+    const properties = conversations.flatMap((item) => item.property_id ?? [])
+    loadDetails(target ? [...mine, target.other] : mine, target?.propertyId ? [...properties, target.propertyId] : properties)
+  }, [ready, conversations, userId, target, loadDetails, syncedAt])
+
+  useEffect(() => {
+    if (!ready || !targetKey) return
+    let cancelled = false
+    setNotice(null)
+    setStartError(null)
+    findTarget(slug, bookingId, userId).then(
+      ({ target: found, listing }) => {
+        if (cancelled) return
+        if (listing) addListing(listing)
+        // Une seule conversation par bien et par interlocuteur.
+        const same = useMessageStore
+          .getState()
+          .conversations.filter((item) => otherParticipant(item, userId) === found.other && (item.property_id ?? undefined) === found.propertyId)
+        const existing = same.find((item) => item.booking_id === found.bookingId) ?? same[0]
+        if (existing) go(`?c=${existing.id}`, true)
+        else setTarget({ ...found, key: targetKey })
+      },
+      (error) => {
+        if (cancelled) return
+        const refused = (error as { response?: unknown; isAxiosError?: boolean }).isAxiosError
+        setNotice(refused ? NO_TARGET : (error as Error).message)
+        go('', true)
+      },
+    )
+    return () => {
+      cancelled = true
     }
+  }, [ready, targetKey, slug, bookingId, userId, addListing])
 
-    setConversations((prev) =>
-      prev.map((c) => {
-        if (c.id === activeConv.id) {
-          return {
-            ...c,
-            lastMessage: inputText,
-            lastMessageTime: 'À l\'instant',
-            messages: [...c.messages, newMsg],
-          }
-        }
-        return c
-      }),
+  const conversation = conversations.find((item) => item.id === conversationId)
+  const activeTarget = targetKey && target?.key === targetKey ? target : null
+  const activeId = conversation?.id
+  const activeMessages = (activeId && threads.get(activeId)) || []
+
+  // Ouvrir une conversation la marque comme lue, si l'onglet est bien sous les yeux.
+  const newest = activeMessages.at(-1)?.id
+  useEffect(() => {
+    if (!activeId) return
+    const read = () => {
+      if (document.visibilityState === 'visible') void markRead(activeId)
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => document.removeEventListener('visibilitychange', read)
+  }, [activeId, newest, markRead])
+
+  const nameOf = (id: string) => people[id] || (id in people ? 'Utilisateur MBIYO' : 'Chargement…')
+
+  const rows: ConversationRow[] = conversations
+    .flatMap((item) => {
+      const thread = threads.get(item.id) ?? []
+      const last = thread.at(-1)
+      // Une conversation ouverte par quelqu'un d'autre, sans message, n'a rien à montrer.
+      if (!last && item.created_by !== userId) return []
+      return {
+        id: item.id,
+        name: nameOf(otherParticipant(item, userId)),
+        listing: item.property_id ? listings[item.property_id] : null,
+        preview: last ? `${last.sender_id === userId ? 'Vous : ' : ''}${last.body}` : 'Aucun message',
+        at: last?.created_at ?? item.created_at,
+        unread: thread.filter((message) => message.sender_id !== userId && !message.read_at).length,
+      }
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+
+  if (!ready) {
+    return status === 'error' ? (
+      <div className="mx-auto w-full max-w-2xl p-6">
+        <h1 className="mb-5 font-display text-[28px] font-semibold tracking-tight">Messages</h1>
+        <LoadError message="Vos messages n’ont pas pu être chargés." onRetry={() => void sync(userId)} />
+      </div>
+    ) : (
+      <div className="grid flex-1 gap-6 p-5 md:grid-cols-[360px_minmax(0,1fr)]" aria-busy="true">
+        <span className="sr-only">Chargement des messages</span>
+        <div className="flex flex-col gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-16" />
+          ))}
+        </div>
+        <Skeleton className="hidden md:block" />
+      </div>
     )
-
-    setInputText('')
   }
 
-  function handleAddReaction(msgId: string, emoji: string) {
-    setConversations((prev) =>
-      prev.map((c) => {
-        if (c.id === activeConv.id) {
-          return {
-            ...c,
-            messages: c.messages.map((m) => {
-              if (m.id === msgId) {
-                return { ...m, reaction: m.reaction === emoji ? undefined : emoji }
-              }
-              return m
-            }),
-          }
-        }
-        return c
-      }),
-    )
-    setHoveredMsgId(null)
+  const threadKey = activeId ?? activeTarget?.key
+  const opening = Boolean(targetKey && !activeTarget)
+  const other = conversation ? otherParticipant(conversation, userId) : activeTarget?.other
+  const propertyId = conversation ? conversation.property_id : activeTarget?.propertyId
+  const listing = propertyId ? listings[propertyId] : null
+  const reservation = conversation ? conversation.booking_id : activeTarget?.bookingId
+  const draft = (threadKey && drafts[threadKey]) || ''
+  const setDraft = (text: string) => setDrafts((all) => ({ ...all, [threadKey!]: text }))
+  const isHost = listing?.ownerId === userId || listing?.agentId === userId
+
+  const submit = async () => {
+    const body = draft.trim()
+    if (!body || starting || !threadKey) return
+    if (activeId) {
+      setDraft('')
+      return void send(activeId, body)
+    }
+    if (!activeTarget) return
+    setStarting(true)
+    setStartError(null)
+    try {
+      const created = await startConversation({
+        property_id: activeTarget.propertyId,
+        booking_id: activeTarget.bookingId,
+        participant_one_id: userId,
+        participant_two_id: activeTarget.other,
+      })
+      setDraft('')
+      void send(created.id, body)
+      go(`?c=${created.id}`, true)
+    } catch {
+      // Le texte reste dans le champ.
+      setStartError('Votre message n’est pas parti. Vérifiez votre connexion et réessayez.')
+    } finally {
+      setStarting(false)
+    }
   }
+
+  const starters = isHost
+    ? []
+    : reservation
+      ? ['Bonjour, à quelle heure puis-je arriver ?', 'Bonjour, comment régler le séjour ?']
+      : listing?.status === 'À louer'
+        ? ['Bonjour, ce bien est-il toujours disponible ?', 'Bonjour, puis-je le visiter cette semaine ?', 'Bonjour, quelles charges s’ajoutent au loyer ?']
+        : ['Bonjour, ce bien est-il toujours disponible ?', 'Bonjour, puis-je le visiter cette semaine ?', 'Bonjour, le prix est-il négociable ?']
+
+  const inThread = Boolean(threadKey || opening)
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-4rem)] w-full md:h-[calc(100vh-5rem)] max-w-[1440px] overflow-hidden bg-background">
-      {/* 1. PANNEAU GAUCHE : LISTE DES MESSAGES */}
-      <aside className="flex w-full max-w-[340px] shrink-0 flex-col border-r border-border bg-card/50 md:w-80 lg:w-[360px]">
-        {/* Header de recherche & filtre */}
-        <div className="p-4 border-b border-border">
-          <div className="flex items-center justify-between">
-            <h1 className="font-display text-xl font-bold tracking-tight text-foreground">Messages</h1>
-            <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon-sm" className="rounded-full">
-                <Search className="size-4" />
-              </Button>
-              <Button variant="ghost" size="icon-sm" className="rounded-full">
-                <SlidersHorizontal className="size-4" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      {stale && (
+        <p role="status" className="bg-accent/20 px-4 py-2 text-center text-[15px] text-foreground">
+          Connexion perdue. Les nouveaux messages arriveront dès son retour.
+        </p>
+      )}
+      <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[340px_minmax(0,1fr)]', listing && threadKey && 'xl:grid-cols-[360px_minmax(0,1fr)_320px]')}>
+        <section aria-label="Conversations" className={cn('min-h-0 flex-col border-r border-border bg-card', inThread ? 'hidden md:flex' : 'flex')}>
+          <h1 className="px-4 pt-6 pb-4 font-display text-[28px] leading-tight font-semibold tracking-tight md:px-5">Messages</h1>
+          {notice && (
+            <p role="status" className="mx-4 mb-4 rounded-xl bg-secondary px-4 py-3 text-[15px] text-primary md:mx-5">
+              {notice}
+            </p>
+          )}
+          {rows.length > 0 ? (
+            <ConversationList rows={rows} activeId={activeId} onOpen={(id) => go(`?c=${id}`)} />
+          ) : (
+            <div className="px-4 md:px-5">
+              <p className="text-base leading-relaxed text-muted-foreground">
+                Aucune conversation pour l’instant. Ouvrez un bien et écrivez à son contact pour en commencer une.
+              </p>
+              <Button nativeButton={false} render={<Link href="/carte" />} className="mt-5 h-11 rounded-xl px-5 text-[15px] font-semibold">
+                Voir les biens
               </Button>
             </div>
-          </div>
+          )}
+        </section>
 
-          {/* Filtres Tous / Non lus */}
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setFilter('all')}
-              className={cn(
-                'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
-                filter === 'all'
-                  ? 'bg-foreground text-background shadow-xs'
-                  : 'bg-secondary text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Tous
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('unread')}
-              className={cn(
-                'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
-                filter === 'unread'
-                  ? 'bg-foreground text-background shadow-xs'
-                  : 'bg-secondary text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Non lus
-            </button>
-          </div>
-        </div>
-
-        {/* Liste des conversations */}
-        <div className="flex-1 overflow-y-auto divide-y divide-border/60 p-2">
-          {filteredConversations.length === 0 ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">
-              La messagerie n&apos;est pas encore disponible.
+        <section aria-label="Conversation ouverte" className={cn('min-h-0 min-w-0 flex-col', inThread ? 'flex' : 'hidden md:flex')}>
+          {threadKey && other ? (
+            <Thread
+              key={threadKey}
+              name={nameOf(other)}
+              listing={listing}
+              userId={userId}
+              messages={activeMessages}
+              outgoing={outgoing.filter((item) => item.conversationId === activeId)}
+              starters={starters}
+              draft={draft}
+              onDraft={setDraft}
+              onSend={submit}
+              onRetry={(item: Outgoing) => void send(item.conversationId, item.body, item.key)}
+              onBack={() => go('')}
+              sending={starting}
+              error={startError}
+              closed={conversation?.status === 'blocked'}
+            />
+          ) : opening ? (
+            <div className="flex flex-1 flex-col justify-end gap-3 p-6" aria-busy="true">
+              <span className="sr-only">Ouverture de la conversation</span>
+              <Skeleton className="h-12" />
             </div>
           ) : (
-            filteredConversations.map((conv) => {
-              const isActive = conv.id === activeConvId
-              return (
-                <button
-                  key={conv.id}
-                  type="button"
-                  onClick={() => setActiveConvId(conv.id)}
-                  className={cn(
-                    'flex w-full items-start gap-3 rounded-2xl p-3 text-left transition-all',
-                    isActive ? 'bg-secondary' : 'hover:bg-secondary/40',
-                  )}
-                >
-                  <div className="relative size-12 shrink-0">
-                    <Image
-                      src={conv.agentAvatar}
-                      alt={conv.agentName}
-                      width={48}
-                      height={48}
-                      className="size-full rounded-full object-cover ring-1 ring-border"
-                    />
-                    <div className="absolute -bottom-1 -right-1 size-5 overflow-hidden rounded-full border border-background">
-                      <Image src={conv.propertyImage} alt="" width={20} height={20} className="size-full object-cover" />
-                    </div>
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <p className="truncate text-sm font-bold text-foreground">{conv.agentName}</p>
-                      <span className="text-[11px] text-muted-foreground">{conv.lastMessageTime}</span>
-                    </div>
-                    <p className="truncate text-xs font-medium text-foreground/90 mt-0.5">{conv.propertyTitle}</p>
-                    <p className="truncate text-xs text-muted-foreground mt-1">{conv.lastMessage}</p>
-
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'size-2 rounded-full',
-                          conv.statusColor === 'green' && 'bg-emerald-500',
-                          conv.statusColor === 'orange' && 'bg-amber-500',
-                          conv.statusColor === 'blue' && 'bg-blue-500',
-                        )}
-                      />
-                      <span className="truncate text-[10px] font-semibold text-muted-foreground">{conv.statusText}</span>
-                    </div>
-                  </div>
-                </button>
-              )
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* 2. PANNEAU CENTRAL : ZONE DE CHAT */}
-      <main className="flex flex-1 flex-col overflow-hidden bg-background">
-        {!activeConv ? (
-          <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-            La messagerie arrive bientôt. En attendant, contactez l&apos;agent depuis la fiche du bien.
-          </div>
-        ) : (
-          <>
-            {/* Header du Chat */}
-            <div className="flex h-16 items-center justify-between border-b border-border px-6">
-              <div className="flex items-center gap-3">
-                <Image
-                  src={activeConv.agentAvatar}
-                  alt={activeConv.agentName}
-                  width={40}
-                  height={40}
-                  className="size-10 rounded-full object-cover ring-1 ring-border"
-                />
-                <div>
-                  <h2 className="text-sm font-bold text-foreground">{activeConv.agentName}</h2>
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Globe className="size-3" />
-                    {activeConv.agentRole}
-                  </p>
-                </div>
-              </div>
-
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setShowRightSidebar(!showRightSidebar)}
-                className="rounded-full"
-                title="Détails du bien"
-              >
-                <Info className="size-4" />
-              </Button>
-            </div>
-
-        {/* Fil des messages */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          <div className="text-center my-2">
-            <span className="rounded-full bg-secondary/80 px-3 py-1 text-[11px] font-semibold text-muted-foreground">
-              Aujourd&apos;hui · {activeConv.statusText}
-            </span>
-          </div>
-
-          {activeConv.messages.map((msg) => {
-            const isUser = msg.sender === 'user'
-            const isHovered = hoveredMsgId === msg.id
-
-            return (
-              <div
-                key={msg.id}
-                onMouseEnter={() => setHoveredMsgId(msg.id)}
-                onMouseLeave={() => setHoveredMsgId(null)}
-                className={cn('group relative flex flex-col', isUser ? 'items-end' : 'items-start')}
-              >
-                <div className="flex items-end gap-2 max-w-[75%]">
-                  {!isUser && (
-                    <Image
-                      src={activeConv.agentAvatar}
-                      alt=""
-                      width={28}
-                      height={28}
-                      className="size-7 rounded-full object-cover mb-1"
-                    />
-                  )}
-
-                  <div className="relative">
-                    {/* Menu de réaction rapide au survol inspiré d'Airbnb */}
-                    {isHovered && (
-                      <div
-                        className={cn(
-                          'absolute -top-10 z-10 flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-lg animate-in fade-in zoom-in-95 duration-150',
-                          isUser ? 'right-0' : 'left-0',
-                        )}
-                      >
-                        {EMOJI_REACTIONS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => handleAddReaction(msg.id, emoji)}
-                            className="flex size-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-125"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Bulle du message */}
-                    <div
-                      className={cn(
-                        'rounded-2xl p-4 text-sm leading-relaxed shadow-xs',
-                        isUser
-                          ? 'bg-foreground text-background rounded-br-xs'
-                          : 'bg-secondary text-foreground rounded-bl-xs',
-                      )}
-                    >
-                      {msg.imageUrl && (
-                        <div className="mb-2 relative aspect-16/10 overflow-hidden rounded-xl">
-                          <Image src={msg.imageUrl} alt="" fill className="object-cover" />
-                        </div>
-                      )}
-                      <p>{msg.text}</p>
-                    </div>
-
-                    {/* Badge d'émoji de réaction sous le message */}
-                    {msg.reaction && (
-                      <div
-                        className={cn(
-                          'absolute -bottom-3 flex items-center justify-center rounded-full border border-border bg-card px-2 py-0.5 text-xs shadow-xs',
-                          isUser ? 'right-2' : 'left-2',
-                        )}
-                      >
-                        {msg.reaction}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-1 flex items-center gap-1 px-1 text-[10px] text-muted-foreground">
-                  <span>{msg.time}</span>
-                  {isUser && msg.read && (
-                    <span className="flex items-center gap-0.5 font-medium text-emerald-600 dark:text-emerald-400">
-                      · Lu par {activeConv.agentName.split(' ')[0]}
-                    </span>
-                  )}
-                </div>
-              </div>
+            rows.length > 0 && (
+              <p className="m-auto max-w-[36ch] p-6 text-center text-base text-muted-foreground">
+                {conversationId ? 'Cette conversation n’existe plus ou ne vous concerne pas.' : 'Choisissez une conversation pour la lire.'}
+              </p>
             )
-          })}
-        </div>
+          )}
+        </section>
 
-        {/* Input de saisie du message inspiré Airbnb */}
-        <div className="p-4 border-t border-border bg-background">
-          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground px-1">
-            <span>Temps de réponse habituel : ~30 min</span>
-          </div>
-
-          <div className="relative rounded-2xl border border-border bg-card p-3 shadow-sm focus-within:border-foreground/40 transition-colors">
-            <textarea
-              rows={2}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  handleSendMessage()
-                }
-              }}
-              placeholder="Écrivez un message à l'agent..."
-              className="w-full resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-            />
-
-            <div className="flex items-center justify-between pt-2 border-t border-border/50">
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground">
-                  <ImageIcon className="size-4" />
+        {listing && threadKey && (
+          <aside aria-label="Le bien concerné" className="hidden min-h-0 overflow-y-auto border-l border-border bg-card p-5 xl:block">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-secondary">
+              <ListingPhoto src={listing.image} alt="" sizes="280px" />
+            </div>
+            <h2 className="mt-4 text-lg leading-snug font-semibold text-foreground">{listing.title}</h2>
+            <p className="mt-1 flex items-center gap-1.5 text-[15px] text-muted-foreground">
+              <MapPin className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              {listing.district}, {listing.city}
+            </p>
+            <p className="mt-4 font-display text-2xl font-semibold tracking-tight">
+              {priceParts(listing).main}
+              {priceParts(listing).unit && <span className="font-sans text-base font-normal tracking-normal text-muted-foreground"> par mois</span>}
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              {reservation && (
+                <Button nativeButton={false} render={<Link href={`/reservations/${reservation}`} />} className="h-11 rounded-xl text-[15px] font-semibold">
+                  Voir la réservation
                 </Button>
-                <Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground">
-                  <Smile className="size-4" />
-                </Button>
-              </div>
-
-              <Button
-                type="button"
-                onClick={handleSendMessage}
-                disabled={!inputText.trim()}
-                className="size-9 rounded-full p-0"
-              >
-                <Send className="size-4" />
+              )}
+              <Button nativeButton={false} render={<Link href={`/biens/${listing.slug}`} />} variant="outline" className="h-11 rounded-xl border-primary bg-card text-[15px] font-semibold text-primary">
+                Voir l’annonce
               </Button>
             </div>
-          </div>
-        </div>
-        </>
+          </aside>
         )}
-      </main>
-
-      {/* 3. PANNEAU DROIT : Fiche Récapitulative du Bien / Réservation (Airbnb style) */}
-      {showRightSidebar && activeConv && (
-        <aside className="hidden w-80 shrink-0 border-l border-border bg-card p-6 lg:block xl:w-96 overflow-y-auto">
-          <div className="flex items-center justify-between pb-4 border-b border-border">
-            <h3 className="font-display text-base font-bold text-foreground">Détails de la demande</h3>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setShowRightSidebar(false)}
-              className="rounded-full"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-
-          {/* Visuel du bien */}
-          <div className="mt-4 relative aspect-16/10 overflow-hidden rounded-2xl border border-border shadow-xs">
-            <Image src={activeConv.propertyImage} alt="" fill className="object-cover" />
-            <div className="absolute top-3 left-3 rounded-full bg-background/90 backdrop-blur-md px-3 py-1 text-[11px] font-bold text-foreground">
-              {activeConv.statusText.split('·')[0]}
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <Link
-              href={`/biens/${activeConv.propertySlug}`}
-              className="font-display text-lg font-bold text-foreground hover:underline"
-            >
-              {activeConv.propertyTitle}
-            </Link>
-            <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="size-3.5" />
-              {activeConv.district}, {activeConv.city}
-            </p>
-            <p className="mt-2 text-sm font-bold text-primary">{activeConv.price}</p>
-          </div>
-
-          {/* Statut de rendez-vous */}
-          <div className="mt-6 rounded-2xl border border-border bg-secondary/30 p-4">
-            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-              <Calendar className="size-4 text-primary" />
-              Rendez-vous de visite
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-xs border-t border-border/60 pt-3">
-              <div>
-                <span className="text-[10px] text-muted-foreground uppercase font-semibold">Début</span>
-                <p className="font-bold text-foreground mt-0.5">{activeConv.checkIn}</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-muted-foreground uppercase font-semibold">Fin</span>
-                <p className="font-bold text-foreground mt-0.5">{activeConv.checkOut}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Raccourcis d'actions */}
-          <div className="mt-6 flex flex-col gap-2.5">
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={<Link href={`/biens/${activeConv.propertySlug}`} />}
-              className="w-full justify-between rounded-xl border-border font-semibold text-xs h-11"
-            >
-              Voir la fiche complète
-              <ChevronRight className="size-4" />
-            </Button>
-            <Button variant="secondary" className="w-full justify-between rounded-xl font-semibold text-xs h-11">
-              Modifier la demande
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </aside>
-      )}
+      </div>
     </div>
   )
 }

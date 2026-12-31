@@ -1,21 +1,24 @@
 import type { Metadata } from 'next'
+import { Suspense } from 'react'
 
 import { ProtectedRoute } from '@/components/auth/protected-route'
 import { MessagingCenter } from '@/components/messages/messaging-center'
 import { SiteHeader } from '@/components/site-header'
 
 export const metadata: Metadata = {
-  title: 'Messagerie — Real Estate',
-  description: 'Échangez en direct avec vos agents et propriétaires de logements.',
+  title: 'Messages — MBIYO Real Estate',
+  description: 'Vos échanges avec les propriétaires, les agents et les voyageurs.',
 }
 
 export default function MessagesPage() {
   return (
-    <ProtectedRoute redirectToHome={true}>
-      <div className="flex min-h-dvh flex-col bg-background">
+    <ProtectedRoute title="Connectez-vous pour écrire" description="Vos messages sont liés à votre compte.">
+      <div className="flex h-[calc(100dvh-4rem)] flex-col bg-background text-foreground md:h-dvh">
         <SiteHeader />
-        <main className="flex-1">
-          <MessagingCenter />
+        <main className="flex min-h-0 flex-1 flex-col">
+          <Suspense>
+            <MessagingCenter />
+          </Suspense>
         </main>
       </div>
     </ProtectedRoute>

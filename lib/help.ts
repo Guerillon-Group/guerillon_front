@@ -25,6 +25,14 @@ export const helpTopics: HelpTopic[] = [
         ],
       },
       {
+        id: 'ecrire',
+        title: 'Écrire au propriétaire ou à l’agent',
+        body: [
+          'Sur la page du bien, touchez la carte Votre contact, puis Écrire dans la messagerie. Depuis une réservation, choisissez Écrire au propriétaire.',
+          'Les réponses arrivent dans la page Messages. Un chiffre à côté de Messages indique celles que vous n’avez pas lues.',
+        ],
+      },
+      {
         id: 'titre-verifie',
         title: 'Ce que veut dire « Titre vérifié »',
         body: ['Le titre du bien a été confronté au cadastre et une visite a été réalisée par nos équipes.'],
