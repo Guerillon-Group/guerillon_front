@@ -5,7 +5,6 @@ import Link from 'next/link'
 import {
   Briefcase,
   Building2,
-  ChevronDown,
   House,
   LayoutGrid,
   Map as MapIcon,
@@ -18,6 +17,7 @@ import { ListingRail } from '@/components/home/listing-rail'
 import { RailCardSkeleton } from '@/components/home/listing-skeleton'
 import { RailCard } from '@/components/home/rail-card'
 import { Button } from '@/components/ui/button'
+import { SelectMenu } from '@/components/ui/select-menu'
 import { apiPropertyToListing, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 import { propertyService } from '@/services/property.service'
@@ -33,7 +33,10 @@ const categories = [
   { id: 'Bureau', label: 'Bureaux', icon: Briefcase },
 ]
 
-const cityOptions = ['Goma', 'Kinshasa', 'Bukavu', 'Lubumbashi']
+const cityOptions = [
+  { value: '', label: 'Toutes les villes' },
+  ...['Goma', 'Kinshasa', 'Bukavu', 'Lubumbashi'].map((city) => ({ value: city, label: city })),
+]
 
 export function BrowseTabs() {
   const [category, setCategory] = useState('tout')
@@ -106,25 +109,17 @@ export function BrowseTabs() {
             })}
           </div>
 
-          <label className="relative mb-3 flex h-12 shrink-0 items-center rounded-xl border border-input bg-card focus-within:ring-3 focus-within:ring-ring/30">
-            <span className="sr-only">Ville</span>
-            <select
-              value={city}
-              onChange={(event) => {
-                setCity(event.target.value)
-                setVisible(PAGE_SIZE)
-              }}
-              className="h-full w-full cursor-pointer appearance-none bg-transparent pr-10 pl-4 text-sm font-semibold text-foreground outline-none"
-            >
-              <option value="">Toutes les villes</option>
-              {cityOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3.5 size-4" aria-hidden="true" />
-          </label>
+          <SelectMenu
+            label="Ville"
+            value={city}
+            onChange={(next) => {
+              setCity(next)
+              setVisible(PAGE_SIZE)
+            }}
+            options={cityOptions}
+            align="end"
+            className="mb-3 h-12 shrink-0 rounded-xl border border-input bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary/40 data-popup-open:border-primary"
+          />
         </div>
 
         <div aria-busy={status === 'loading'} className="mt-8">

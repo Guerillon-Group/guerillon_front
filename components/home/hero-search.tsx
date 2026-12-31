@@ -2,9 +2,17 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Briefcase, Building2, ChevronDown, House, Loader2, Search, Sprout, TreePalm } from 'lucide-react'
+import { Autocomplete } from '@base-ui/react/autocomplete'
+import { Briefcase, Building2, House, KeyRound, Loader2, MapPin, Search, Sprout, TreePalm } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import {
+  MenuOptionContent,
+  SelectMenu,
+  menuItemClass,
+  menuPopupClass,
+  type MenuOption,
+} from '@/components/ui/select-menu'
 import { cn } from '@/lib/utils'
 
 const types = [
@@ -14,18 +22,29 @@ const types = [
   { id: 'Terrain', label: 'Terrain', icon: Sprout },
   { id: 'Bureau', label: 'Bureau', icon: Briefcase },
 ]
-const projects = [
-  { value: 'À louer', label: 'Louer' },
-  { value: 'À vendre', label: 'Acheter' },
+const projects: MenuOption[] = [
+  { value: 'À louer', label: 'Louer', hint: 'Au mois', icon: KeyRound },
+  { value: 'À vendre', label: 'Acheter', hint: 'Devenir propriétaire', icon: House },
 ]
-const budgets = [
+
+const upTo = (amounts: number[], unit: string): MenuOption[] => [
   { value: '', label: 'Indifférent' },
-  ...[1000, 2500, 100000, 400000].map((amount) => ({
-    value: String(amount),
-    label: `Jusqu’à ${amount.toLocaleString('fr-FR')} $`,
-  })),
+  ...amounts.map((amount) => ({ value: String(amount), label: `Jusqu’à ${amount.toLocaleString('fr-FR')} ${unit}` })),
 ]
-const suggestedCities = ['Goma', 'Kinshasa', 'Bukavu', 'Lubumbashi']
+const budgets: Record<string, MenuOption[]> = {
+  'À louer': upTo([500, 1000, 2500, 5000], '$/mois'),
+  'À vendre': upTo([50000, 100000, 250000, 500000], '$'),
+}
+
+const cities: MenuOption[] = [
+  { value: 'Goma', label: 'Goma', hint: 'Nord-Kivu', icon: MapPin },
+  { value: 'Kinshasa', label: 'Kinshasa', hint: 'Capitale', icon: MapPin },
+  { value: 'Bukavu', label: 'Bukavu', hint: 'Sud-Kivu', icon: MapPin },
+  { value: 'Lubumbashi', label: 'Lubumbashi', hint: 'Haut-Katanga', icon: MapPin },
+]
+
+const fieldClass =
+  'w-full flex-1 rounded-xl px-4 py-2 text-base text-muted-foreground transition-colors hover:bg-secondary/60 data-popup-open:bg-secondary md:w-auto md:min-w-0'
 
 export function HeroSearch() {
   const router = useRouter()
@@ -34,6 +53,13 @@ export function HeroSearch() {
   const [project, setProject] = useState(projects[0].value)
   const [budget, setBudget] = useState('')
   const [pending, startTransition] = useTransition()
+
+  // Un loyer et un prix d'achat n'ont pas les mêmes montants : le budget repart à zéro.
+  function changeProject(next: string) {
+    if (next === project) return
+    setProject(next)
+    setBudget('')
+  }
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -73,26 +99,28 @@ export function HeroSearch() {
       </div>
 
       <div className="-mt-8 flex flex-col gap-1 rounded-3xl bg-card p-4 pt-12 shadow-[0_2px_20px_rgba(22,56,30,0.16)] md:flex-row md:items-center md:gap-4 md:pt-11">
-        <label className="flex flex-[1.5] flex-col rounded-xl px-4 py-2 focus-within:bg-secondary">
-          <span className="text-base font-semibold text-foreground md:text-lg">Lieu</span>
-          <input
-            list="hero-cities"
-            value={where}
-            onChange={(event) => setWhere(event.target.value)}
-            placeholder="Ville ou quartier"
-            className="w-full bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
-          />
-          <datalist id="hero-cities">
-            {suggestedCities.map((city) => (
-              <option key={city} value={city} />
-            ))}
-          </datalist>
-        </label>
+        <PlaceField value={where} onChange={setWhere} />
 
         <Rule />
-        <SelectField label="Projet" value={project} onChange={setProject} options={projects} />
+        <SelectMenu
+          showLabel
+          label="Projet"
+          value={project}
+          onChange={changeProject}
+          options={projects}
+          sideOffset={18}
+          className={fieldClass}
+        />
         <Rule />
-        <SelectField label="Budget" value={budget} onChange={setBudget} options={budgets} />
+        <SelectMenu
+          showLabel
+          label="Budget"
+          value={budget}
+          onChange={setBudget}
+          options={budgets[project]}
+          sideOffset={18}
+          className={fieldClass}
+        />
 
         <Button type="submit" disabled={pending} className="mt-2 h-14 gap-2 rounded-xl px-6 text-lg md:mt-0">
           {pending ? (
@@ -107,33 +135,38 @@ export function HeroSearch() {
   )
 }
 
-function SelectField({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  options: { value: string; label: string }[]
-}) {
+/** Saisie libre, avec les grandes villes en suggestion. */
+function PlaceField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <label className="relative flex flex-1 flex-col rounded-xl px-4 py-2 focus-within:bg-secondary">
-      <span className="text-base font-semibold text-foreground md:text-lg">{label}</span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-base text-muted-foreground outline-none"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-4 bottom-3 size-4 text-muted-foreground" aria-hidden="true" />
-    </label>
+    <Autocomplete.Root
+      items={cities}
+      itemToStringValue={(city) => city.label}
+      value={value}
+      onValueChange={onChange}
+      openOnInputClick
+    >
+      <label className="flex flex-[1.5] flex-col rounded-xl px-4 py-2 transition-colors focus-within:bg-secondary hover:bg-secondary/60">
+        <span className="text-base font-semibold text-foreground md:text-lg">Lieu</span>
+        <Autocomplete.Input
+          placeholder="Ville ou quartier"
+          className="w-full bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </label>
+
+      <Autocomplete.Portal>
+        <Autocomplete.Positioner align="start" alignOffset={-16} sideOffset={26} collisionPadding={16} className="z-50 outline-none">
+          <Autocomplete.Popup className={cn(menuPopupClass, 'w-[calc(var(--anchor-width)+2rem)] data-empty:hidden')}>
+            <Autocomplete.List>
+              {(city: MenuOption) => (
+                <Autocomplete.Item key={city.value} value={city} className={menuItemClass}>
+                  <MenuOptionContent option={city} />
+                </Autocomplete.Item>
+              )}
+            </Autocomplete.List>
+          </Autocomplete.Popup>
+        </Autocomplete.Positioner>
+      </Autocomplete.Portal>
+    </Autocomplete.Root>
   )
 }
 
