@@ -105,6 +105,23 @@ export function isLand(draft: Draft) {
   return draft.type === 'Terrain'
 }
 
+/** Rappel court de ce qui a été saisi à une étape, vide tant que rien n'est renseigné. */
+export function stepValue(draft: Draft, step: number): string {
+  if (step === 0) return `${draft.type}, ${draft.status.toLowerCase()}`
+  if (step === 1) return draft.district.trim() ? `${draft.district.trim()}, ${draft.city}` : ''
+  if (step === 2) {
+    const price = Number(draft.price)
+    if (!(price > 0)) return ''
+    const currency = draft.currency === 'USD' ? '$' : draft.currency
+    return `${price.toLocaleString('fr-FR')} ${currency}${draft.status === 'À louer' ? '/mois' : ''}`
+  }
+  if (step === 3) {
+    const count = draft.photos.length
+    return count > 0 ? `${count} photo${count > 1 ? 's' : ''}` : ''
+  }
+  return ''
+}
+
 /** Fields that must be filled before the user can move on. */
 export function stepErrors(draft: Draft, step: number): string[] {
   const errors: string[] = []

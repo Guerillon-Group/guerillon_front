@@ -203,7 +203,7 @@ export function StepAddress({
           </p>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-border">
+        <div className="isolate overflow-hidden rounded-2xl border border-border">
           <LocationCanvas
             lat={draft.lat}
             lng={draft.lng}
