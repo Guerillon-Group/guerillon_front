@@ -13,6 +13,7 @@ import {
   menuPopupClass,
   type MenuOption,
 } from '@/components/ui/select-menu'
+import { budgetSteps } from '@/lib/filters'
 import { cn } from '@/lib/utils'
 
 const types = [
@@ -32,8 +33,8 @@ const upTo = (amounts: number[], unit: string): MenuOption[] => [
   ...amounts.map((amount) => ({ value: String(amount), label: `Jusqu’à ${amount.toLocaleString('fr-FR')} ${unit}` })),
 ]
 const budgets: Record<string, MenuOption[]> = {
-  'À louer': upTo([500, 1000, 2500, 5000], '$/mois'),
-  'À vendre': upTo([50000, 100000, 250000, 500000], '$'),
+  'À louer': upTo(budgetSteps.rent, '$/mois'),
+  'À vendre': upTo(budgetSteps.sale, '$'),
 }
 
 const cities: MenuOption[] = [

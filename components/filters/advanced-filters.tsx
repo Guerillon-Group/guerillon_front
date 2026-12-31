@@ -1,44 +1,46 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Slider as SliderPrimitive } from '@base-ui/react/slider'
+import { Dialog } from '@base-ui/react/dialog'
 import {
-  ArrowUpDown,
+  ArrowLeft,
   BadgeCheck,
   Building,
   Building2,
+  Check,
   Home,
   Hotel,
+  KeyRound,
   Landmark,
-  Minus,
-  Plus,
-  Ruler,
+  MapPin,
+  SlidersHorizontal,
   Sprout,
   Store,
   Tractor,
   TreePalm,
   Warehouse,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { criteria, type CriterionId } from '@/lib/filter-sentence'
 import {
   activeFilterCount,
   applyFilters,
+  budgetSteps,
   defaultFilters,
   filterOptions,
+  formatBudget,
   labelCatalog,
-  priceBounds,
-  priceHistogram,
   surfaceSteps,
-  transactions,
   type Filters,
   type Transaction,
 } from '@/lib/filters'
 import type { Listing, PropertyType } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 
-const typeIcons: Partial<Record<PropertyType, typeof Home>> = {
+const typeIcons: Partial<Record<PropertyType, LucideIcon>> = {
   Appartement: Building2,
   Villa: TreePalm,
   Maison: Home,
@@ -53,15 +55,20 @@ const typeIcons: Partial<Record<PropertyType, typeof Home>> = {
   Résidence: Building,
 }
 
-const sections = [
-  { id: 'transaction', label: 'Transaction' },
-  { id: 'budget', label: 'Budget' },
-  { id: 'type', label: 'Type de bien' },
-  { id: 'pieces', label: 'Pièces & surface' },
-  { id: 'lieu', label: 'Villes' },
-  { id: 'equipements', label: 'Équipements' },
-  { id: 'garanties', label: 'Garanties' },
+const transactionChoices: { value: Transaction; label: string; icon: LucideIcon }[] = [
+  { value: 'À louer', label: 'Louer', icon: KeyRound },
+  { value: 'À vendre', label: 'Acheter', icon: Home },
+  { value: 'Tout', label: 'Les deux me vont', icon: Building2 },
 ]
+
+const roomSteps = [0, 1, 2, 3, 4, 5, 6]
+
+type PanelProps = {
+  /** Annonces chargées, sur lesquelles portent les filtres. */
+  pool: Listing[]
+  /** Faux tant que les annonces ne sont pas chargées : aucun total n'est alors annoncé. */
+  ready: boolean
+}
 
 export function AdvancedFilters({
   pool,
@@ -69,11 +76,7 @@ export function AdvancedFilters({
   value,
   onChange,
   className,
-}: {
-  /** Annonces chargées, sur lesquelles portent les filtres. */
-  pool: Listing[]
-  /** Faux tant que les annonces ne sont pas chargées : aucun total n'est alors annoncé. */
-  ready: boolean
+}: PanelProps & {
   value: Filters
   onChange: (next: Filters) => void
   className?: string
@@ -82,514 +85,461 @@ export function AdvancedFilters({
   const count = activeFilterCount(value)
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
         className={cn(
-          'relative flex shrink-0 items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-sm font-medium text-foreground transition-colors duration-200 hover:border-foreground/25',
+          'relative flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-sm font-medium text-foreground transition-colors duration-200 hover:border-foreground/25',
           count > 0 && 'border-foreground/30 shadow-sm',
           className,
         )}
-        aria-haspopup="dialog"
       >
-        <ArrowUpDown className="size-4 rotate-90" aria-hidden="true" />
+        <SlidersHorizontal className="size-4" aria-hidden="true" />
         Filtres
         {count > 0 && (
           <span className="flex size-5 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">
             {count}
           </span>
         )}
-      </button>
+      </Dialog.Trigger>
 
-      {open && (
-        <FilterPanel
-          pool={pool}
-          ready={ready}
-          value={value}
-          onClose={() => setOpen(false)}
-          onApply={(next) => {
-            onChange(next)
-            setOpen(false)
-          }}
-        />
-      )}
-    </>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-[1200] bg-primary/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
+        <Dialog.Popup className="fixed inset-0 z-[1200] flex overflow-hidden bg-card outline-none transition-[opacity,transform] duration-200 data-ending-style:translate-y-3 data-ending-style:opacity-0 data-starting-style:translate-y-3 data-starting-style:opacity-0 motion-reduce:transition-none md:inset-auto md:top-1/2 md:left-1/2 md:h-[min(640px,88dvh)] md:w-[min(980px,calc(100vw-3rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl md:shadow-[0_32px_96px_rgba(22,56,30,0.35)] md:data-ending-style:-translate-y-1/2 md:data-starting-style:-translate-y-1/2">
+          <SearchSentence
+            pool={pool}
+            ready={ready}
+            value={value}
+            onApply={(next) => {
+              onChange(next)
+              setOpen(false)
+            }}
+          />
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 
-function FilterPanel({
+/** La recherche est une phrase : chaque ligne est un critère, réglé dans le volet voisin. */
+function SearchSentence({
   pool,
   ready,
   value,
   onApply,
-  onClose,
-}: {
-  pool: Listing[]
-  ready: boolean
-  value: Filters
-  onApply: (next: Filters) => void
-  onClose: () => void
-}) {
+}: PanelProps & { value: Filters; onApply: (next: Filters) => void }) {
   const [draft, setDraft] = useState<Filters>(value)
-  const [activeSection, setActiveSection] = useState('transaction')
-  const [showAllAmenities, setShowAllAmenities] = useState(false)
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const [activeId, setActiveId] = useState<CriterionId>('type')
+  // Sur mobile, le réglage d'un critère prend la place de la phrase.
+  const [editing, setEditing] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const linesRef = useRef<HTMLUListElement>(null)
 
+  const patch = (next: Partial<Filters>) => setDraft((d) => ({ ...d, ...next }))
   const results = useMemo(() => applyFilters(pool, draft).length, [pool, draft])
-  const options = useMemo(() => filterOptions(pool), [pool])
-  const poolBounds = useMemo(() => priceBounds(draft.transaction, pool), [draft.transaction, pool])
-  const bounds = { ...poolBounds, max: Math.max(poolBounds.max, draft.priceMin, draft.priceMax ?? 0) }
-  const histogram = useMemo(
-    () => priceHistogram(draft.transaction, pool, bounds.max),
-    [draft.transaction, pool, bounds.max],
-  )
-  const peak = Math.max(...histogram.map((b) => b.count), 1)
-
-  const set = <K extends keyof Filters>(key: K, next: Filters[K]) =>
-    setDraft((d) => ({ ...d, [key]: next }))
-
-  const toggle = (key: 'types' | 'cities' | 'amenities' | 'labels', id: string) =>
-    setDraft((d) => {
-      const list = d[key] as string[]
-      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
-      return { ...d, [key]: next } as Filters
-    })
-
-  const setTransaction = (t: Transaction) =>
-    setDraft((d) => (d.transaction === t ? d : { ...d, transaction: t, priceMin: 0, priceMax: null }))
-
-  // suit la section visible pour l'index latéral
-  useEffect(() => {
-    const root = scrollRef.current
-    if (!root) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-        if (visible) setActiveSection(visible.target.id)
-      },
-      { root, rootMargin: '-8px 0px -70% 0px', threshold: 0 },
-    )
-    for (const s of sections) {
-      const el = root.querySelector(`#${s.id}`)
-      if (el) observer.observe(el)
-    }
-    return () => observer.disconnect()
-  }, [])
+  const active = criteria.find((c) => c.id === activeId) ?? criteria[0]
+  const untouched = activeFilterCount(draft) === 0
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+    if (editing) headingRef.current?.focus()
+  }, [editing])
 
-  // Un équipement déjà choisi reste visible, même quand la liste est réduite.
-  const amenities = options.amenities.filter((name, i) => showAllAmenities || i < 6 || draft.amenities.includes(name))
+  function backToSentence() {
+    setEditing(false)
+    // La phrase est masquée jusqu'au prochain affichage : le focus attend qu'elle revienne.
+    requestAnimationFrame(() => linesRef.current?.querySelector<HTMLElement>('[aria-current]')?.focus())
+  }
 
   return (
-    <div className="fixed inset-0 z-[1200] flex items-end justify-center sm:items-center">
-      <button
-        type="button"
-        aria-label="Fermer les filtres"
-        onClick={onClose}
-        className="absolute inset-0 bg-foreground/25 backdrop-blur-[2px]"
-      />
-
+    <>
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Filtres avancés"
-        className="relative flex max-h-[92dvh] w-full max-w-[920px] flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-[0_24px_80px_rgba(17,24,39,0.18)] sm:max-h-[86dvh] sm:rounded-2xl"
+        className={cn(
+          'w-full flex-col bg-primary text-primary-foreground md:flex md:w-[400px] md:shrink-0',
+          editing ? 'hidden' : 'flex',
+        )}
       >
-        <header className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 md:px-6">
-          <div>
-            <h2 className="font-display text-lg font-semibold tracking-tight text-foreground">Filtres avancés</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Affinez sur le budget, l&apos;équipement technique et les garanties du dossier.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fermer"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-foreground transition-colors hover:bg-secondary"
+        <div className="flex items-center justify-between px-6 pt-5 md:px-8 md:pt-8">
+          <Dialog.Title className="font-display text-2xl font-semibold tracking-[-0.02em]">Je cherche</Dialog.Title>
+          <Dialog.Close
+            aria-label="Fermer les filtres"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-xl text-white/80 outline-none transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-accent md:hidden"
           >
-            <X className="size-4" />
-          </button>
-        </header>
-
-        <div className="flex min-h-0 flex-1">
-          <nav
-            aria-label="Sections"
-            className="hidden w-[196px] shrink-0 flex-col gap-0.5 border-r border-border p-3 md:flex"
-          >
-            {sections.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  const el = scrollRef.current?.querySelector(`#${s.id}`)
-                  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }}
-                aria-current={activeSection === s.id}
-                className={cn(
-                  'rounded-lg px-3 py-2 text-left text-[13px] transition-colors duration-200',
-                  activeSection === s.id
-                    ? 'bg-secondary font-medium text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {s.label}
-              </button>
-            ))}
-          </nav>
-
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
-            {/* Transaction */}
-            <Section id="transaction" title="Transaction">
-              <div className="flex w-full max-w-md items-center gap-1 rounded-full bg-secondary p-1">
-                {transactions.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTransaction(t)}
-                    aria-pressed={draft.transaction === t}
-                    className={cn(
-                      'flex-1 rounded-full px-3 py-2 text-sm transition-colors duration-200',
-                      draft.transaction === t
-                        ? 'bg-card font-medium text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </Section>
-
-            {/* Budget */}
-            <Section
-              id="budget"
-              title="Budget"
-              hint={
-                bounds.rent
-                  ? 'Loyer mensuel, charges comprises quand elles sont connues.'
-                  : draft.transaction === 'Tout'
-                    ? 'Prix de vente. En mode « Tout », les locations ne sont pas filtrées par ce curseur.'
-                    : 'Prix de vente affiché, hors frais de notaire.'
-              }
-            >
-              <div className={cn('flex h-24 items-end gap-[3px]', histogram.every((b) => b.count === 0) && 'hidden')} aria-hidden="true">
-                {histogram.map((b, i) => {
-                  const inside = b.to > draft.priceMin && b.from < (draft.priceMax ?? Infinity)
-                  return (
-                    <span
-                      key={i}
-                      className={cn(
-                        'flex-1 rounded-t-[3px] transition-colors duration-200',
-                        inside ? 'bg-accent' : 'bg-secondary',
-                      )}
-                      style={{ height: `${b.count > 0 ? Math.max(12, (b.count / peak) * 100) : 4}%` }}
-                    />
-                  )
-                })}
-              </div>
-
-              <SliderPrimitive.Root
-                value={[draft.priceMin, draft.priceMax ?? bounds.max]}
-                min={bounds.min}
-                max={bounds.max}
-                step={bounds.step}
-                thumbAlignment="edge"
-                onValueChange={(v) => {
-                  const [lo, hi] = v as number[]
-                  setDraft((d) => ({ ...d, priceMin: lo, priceMax: hi >= bounds.max ? null : hi }))
-                }}
-                className="mt-1 w-full"
-              >
-                <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none py-3">
-                  <SliderPrimitive.Track className="relative h-[3px] w-full grow overflow-hidden rounded-full bg-secondary">
-                    <SliderPrimitive.Indicator className="h-full bg-foreground" />
-                  </SliderPrimitive.Track>
-                  {[0, 1].map((i) => (
-                    <SliderPrimitive.Thumb
-                      key={i}
-                      className="size-5 rounded-full border border-border bg-card shadow-[0_2px_8px_rgba(17,24,39,0.18)] outline-none transition-transform focus-visible:ring-3 focus-visible:ring-ring/40 active:scale-110"
-                    />
-                  ))}
-                </SliderPrimitive.Control>
-              </SliderPrimitive.Root>
-
-              <div className="mt-2 flex items-center gap-3">
-                <BudgetField
-                  label="Minimum"
-                  value={draft.priceMin}
-                  rent={bounds.rent}
-                  onChange={(v) => set('priceMin', Math.min(v ?? 0, draft.priceMax ?? Infinity))}
-                />
-                <span className="mt-5 h-px w-4 shrink-0 bg-border" />
-                <BudgetField
-                  label="Maximum"
-                  value={draft.priceMax}
-                  rent={bounds.rent}
-                  onChange={(v) => set('priceMax', v && Math.max(v, draft.priceMin))}
-                />
-              </div>
-            </Section>
-
-            {/* Type */}
-            <Section id="type" title="Type de bien" hint="Plusieurs choix possibles.">
-              <div className="flex flex-wrap gap-2">
-                {options.types.map((t) => {
-                  const Icon = typeIcons[t] ?? Building2
-                  return (
-                    <Chip key={t} active={draft.types.includes(t)} onClick={() => toggle('types', t)}>
-                      <Icon className="size-4" aria-hidden="true" />
-                      {t}
-                    </Chip>
-                  )
-                })}
-              </div>
-            </Section>
-
-            {/* Pièces & surface */}
-            <Section id="pieces" title="Pièces & surface">
-              <div className="flex flex-col divide-y divide-border">
-                <Stepper
-                  label="Chambres"
-                  value={draft.beds}
-                  onChange={(v) => set('beds', v)}
-                />
-                <Stepper
-                  label="Salles de bain"
-                  value={draft.baths}
-                  onChange={(v) => set('baths', v)}
-                />
-              </div>
-
-              <div className="mt-5">
-                <div className="flex items-center gap-2 text-sm text-foreground">
-                  <Ruler className="size-4 text-muted-foreground" aria-hidden="true" />
-                  Surface minimale
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {surfaceSteps.map((s) => (
-                    <Chip key={s} active={draft.surfaceMin === s} onClick={() => set('surfaceMin', s)}>
-                      {s === 0 ? 'Indifférent' : `${s} m² +`}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-            </Section>
-
-            {/* Villes */}
-            <Section id="lieu" title="Villes">
-              <div className="flex flex-wrap gap-2">
-                {options.cities.map((c) => (
-                  <Chip key={c} active={draft.cities.includes(c)} onClick={() => toggle('cities', c)}>
-                    {c}
-                  </Chip>
-                ))}
-              </div>
-            </Section>
-
-            {/* Équipements */}
-            <Section
-              id="equipements"
-              title="Équipements"
-              hint="Ce qui compte vraiment au quotidien : énergie, eau, réseau, sécurité."
-            >
-              <div className="flex flex-wrap gap-2">
-                {amenities.map((name) => (
-                  <Chip key={name} active={draft.amenities.includes(name)} onClick={() => toggle('amenities', name)}>
-                    {name}
-                  </Chip>
-                ))}
-              </div>
-              {options.amenities.length > 6 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllAmenities((v) => !v)}
-                  className="mt-3 text-sm font-medium text-foreground underline underline-offset-4 transition-colors hover:text-accent"
-                >
-                  {showAllAmenities ? 'Réduire' : `Afficher les ${options.amenities.length} équipements`}
-                </button>
-              )}
-            </Section>
-
-            {/* Garanties */}
-            <Section id="garanties" title="Garanties">
-              <div className="grid gap-3 sm:grid-cols-2">
-                {labelCatalog.map((l) => {
-                  const active = draft.labels.includes(l.id)
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => toggle('labels', l.id)}
-                      aria-pressed={active}
-                      className={cn(
-                        'flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors duration-200',
-                        active
-                          ? 'border-foreground bg-secondary'
-                          : 'border-border hover:border-foreground/25',
-                      )}
-                    >
-                      <BadgeCheck className={cn('size-5', active ? 'text-accent' : 'text-muted-foreground')} />
-                      <span className="text-sm font-semibold text-foreground">{l.title}</span>
-                      <span className="text-xs leading-relaxed text-muted-foreground">{l.blurb}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </Section>
-
-          </div>
+            <X className="size-5" aria-hidden="true" />
+          </Dialog.Close>
         </div>
 
-        <footer className="flex items-center justify-between gap-4 border-t border-border bg-card px-5 py-4 md:px-6">
+        <ul ref={linesRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5">
+          {criteria.map((criterion) => {
+            const isSet = criterion.isSet(draft)
+            const current = criterion.id === activeId
+            return (
+              <li key={criterion.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveId(criterion.id)
+                    setEditing(true)
+                  }}
+                  aria-current={current ? 'true' : undefined}
+                  className={cn(
+                    'min-h-12 w-full cursor-pointer rounded-xl px-3 py-2 text-left text-xl leading-7 outline-none transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-accent',
+                    isSet ? 'font-semibold text-accent' : 'text-white/75',
+                    current && 'md:bg-white/10',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'underline decoration-1 underline-offset-[6px]',
+                      isSet ? 'decoration-accent/50' : 'decoration-white/30 decoration-dotted',
+                    )}
+                  >
+                    {criterion.phrase(draft)}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="px-6 pt-3 pb-6 md:px-8 md:pb-8">
+          <p role="status" className="min-h-5 text-sm text-white/80">
+            {ready && results === 0 && 'Aucun bien ne correspond. Élargissez un critère.'}
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <Button
+              onClick={() => onApply(draft)}
+              className="h-12 flex-1 rounded-xl bg-accent px-5 text-base font-semibold text-accent-foreground hover:bg-accent/90"
+            >
+              {!ready ? 'Lancer la recherche' : results === 0 ? 'Chercher quand même' : `Voir ${results} bien${results > 1 ? 's' : ''}`}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={untouched}
+              onClick={() => setDraft(defaultFilters('Tout'))}
+              className="h-12 rounded-xl px-4 text-sm text-white hover:bg-white/10 hover:text-white"
+            >
+              Recommencer
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className={cn('min-w-0 flex-1 flex-col md:flex', editing ? 'flex' : 'hidden')}>
+        <div className="flex items-center gap-2 px-4 pt-5 md:px-8 md:pt-7">
           <button
             type="button"
-            onClick={() => setDraft(defaultFilters('Tout'))}
-            className="text-sm font-medium text-foreground underline underline-offset-4 transition-colors hover:text-accent"
+            onClick={backToSentence}
+            aria-label="Revenir à ma recherche"
+            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring md:hidden"
           >
-            Tout effacer
+            <ArrowLeft className="size-5" aria-hidden="true" />
           </button>
-          <Button onClick={() => onApply(draft)} className="h-11 rounded-full px-6">
-            {!ready
-              ? 'Appliquer les filtres'
-              : results === 0
-                ? 'Aucun bien trouvé'
-                : `Afficher ${results} bien${results > 1 ? 's' : ''}`}
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="min-w-0 flex-1 font-display text-xl font-semibold tracking-[-0.02em] text-foreground outline-none md:text-2xl"
+          >
+            {active.title}
+          </h3>
+          {active.isSet(draft) && (
+            <Button variant="ghost" onClick={() => patch(active.cleared)} className="h-11 rounded-xl px-3 text-sm text-primary">
+              Effacer
+            </Button>
+          )}
+          <Dialog.Close
+            aria-label="Fermer les filtres"
+            className="hidden size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring md:flex"
+          >
+            <X className="size-5" aria-hidden="true" />
+          </Dialog.Close>
+        </div>
+
+        <div key={activeId} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8">
+          <CriterionEditor id={activeId} pool={pool} ready={ready} draft={draft} patch={patch} />
+        </div>
+
+        <div className="border-t border-border p-4 md:hidden">
+          <Button onClick={backToSentence} className="h-12 w-full rounded-xl text-base font-semibold">
+            Valider
           </Button>
-        </footer>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
-function Section({
+function CriterionEditor({
   id,
-  title,
-  hint,
-  bare,
-  children,
-}: {
-  id: string
-  title: string
-  hint?: string
-  bare?: boolean
-  children: React.ReactNode
-}) {
+  pool,
+  ready,
+  draft,
+  patch,
+}: PanelProps & { id: CriterionId; draft: Filters; patch: (next: Partial<Filters>) => void }) {
+  const options = useMemo(() => filterOptions(pool), [pool])
+  /** Nombre de biens si ce choix était fait, les autres critères restant tels quels. */
+  const countWith = (next: Partial<Filters>) => (ready ? applyFilters(pool, { ...draft, ...next }).length : undefined)
+  const toggled = <T extends string>(list: T[], item: T) =>
+    list.includes(item) ? list.filter((x) => x !== item) : [...list, item]
+
+  if (id === 'type') {
+    return (
+      <ChoiceGrid>
+        {options.types.map((type) => (
+          <Choice
+            key={type}
+            icon={typeIcons[type] ?? Building2}
+            label={type}
+            count={countWith({ types: [type] })}
+            selected={draft.types.includes(type)}
+            onClick={() => patch({ types: toggled(draft.types, type) })}
+          />
+        ))}
+      </ChoiceGrid>
+    )
+  }
+
+  if (id === 'transaction') {
+    return (
+      <ChoiceGrid single>
+        {transactionChoices.map(({ value, label, icon }) => (
+          <Choice
+            key={value}
+            icon={icon}
+            label={label}
+            // Un loyer et un prix de vente ne se comparent pas : changer de projet efface le budget.
+            count={countWith({ transaction: value, priceMin: 0, priceMax: null })}
+            selected={draft.transaction === value}
+            onClick={() => draft.transaction !== value && patch({ transaction: value, priceMin: 0, priceMax: null })}
+          />
+        ))}
+      </ChoiceGrid>
+    )
+  }
+
+  if (id === 'lieu') {
+    return (
+      <ChoiceGrid>
+        {options.cities.map((city) => (
+          <Choice
+            key={city}
+            icon={MapPin}
+            label={city}
+            count={countWith({ cities: [city] })}
+            selected={draft.cities.includes(city)}
+            onClick={() => patch({ cities: toggled(draft.cities, city) })}
+          />
+        ))}
+      </ChoiceGrid>
+    )
+  }
+
+  if (id === 'budget') {
+    const rent = draft.transaction === 'À louer'
+    return (
+      <>
+        {draft.transaction === 'Tout' && (
+          <p className="mb-4 max-w-md text-sm leading-relaxed text-muted-foreground">
+            Ce budget porte sur les biens à vendre. Pour fixer un loyer, choisissez d’abord « à louer ».
+          </p>
+        )}
+        <ChoiceGrid>
+          {budgetSteps[rent ? 'rent' : 'sale'].map((amount) => (
+            <Choice
+              key={amount}
+              label={`Jusqu’à ${formatBudget(amount, rent)}`}
+              count={countWith({ priceMin: 0, priceMax: amount })}
+              selected={draft.priceMin === 0 && draft.priceMax === amount}
+              onClick={() => patch({ priceMin: 0, priceMax: amount })}
+            />
+          ))}
+        </ChoiceGrid>
+        <fieldset className="mt-6">
+          <legend className="text-sm font-semibold text-foreground">Ou votre propre fourchette</legend>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+            <BudgetField
+              label="De"
+              placeholder="0"
+              value={draft.priceMin || null}
+              rent={rent}
+              onChange={(v) => patch({ priceMin: Math.min(v ?? 0, draft.priceMax ?? Infinity) })}
+            />
+            <BudgetField
+              label="À"
+              placeholder="Sans limite"
+              value={draft.priceMax}
+              rent={rent}
+              onChange={(v) => patch({ priceMax: v && Math.max(v, draft.priceMin) })}
+            />
+          </div>
+        </fieldset>
+      </>
+    )
+  }
+
+  if (id === 'taille') {
+    return (
+      <div className="flex flex-col gap-8">
+        <MinimumScale label="Chambres" steps={roomSteps} value={draft.beds} onChange={(beds) => patch({ beds })} />
+        <MinimumScale label="Salles de bain" steps={roomSteps} value={draft.baths} onChange={(baths) => patch({ baths })} />
+        <MinimumScale
+          label="Surface"
+          unit="m²"
+          steps={surfaceSteps}
+          value={draft.surfaceMin}
+          onChange={(surfaceMin) => patch({ surfaceMin })}
+        />
+      </div>
+    )
+  }
+
+  if (id === 'equipements') {
+    return (
+      <ChoiceGrid>
+        {options.amenities.map((name) => (
+          <Choice
+            key={name}
+            label={name}
+            count={countWith({ amenities: draft.amenities.includes(name) ? draft.amenities : [...draft.amenities, name] })}
+            selected={draft.amenities.includes(name)}
+            onClick={() => patch({ amenities: toggled(draft.amenities, name) })}
+          />
+        ))}
+      </ChoiceGrid>
+    )
+  }
+
   return (
-    <section id={id} className="scroll-mt-4 border-b border-border py-6 first:pt-0 last:border-b-0 last:pb-0">
-      {!bare && (
-        <>
-          <h3 className="font-display text-base font-semibold tracking-tight text-foreground">{title}</h3>
-          {hint && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
-        </>
-      )}
-      <div className={cn(!bare && 'mt-4')}>{children}</div>
-    </section>
+    <ChoiceGrid single>
+      {labelCatalog.map((label) => (
+        <Choice
+          key={label.id}
+          icon={BadgeCheck}
+          label={label.title}
+          hint={label.blurb}
+          count={countWith({ labels: [label.id] })}
+          selected={draft.labels.includes(label.id)}
+          onClick={() => patch({ labels: toggled(draft.labels, label.id) })}
+        />
+      ))}
+    </ChoiceGrid>
   )
 }
 
-function Chip({
-  active,
+function ChoiceGrid({ single = false, children }: { single?: boolean; children: React.ReactNode }) {
+  return <div className={cn('grid gap-1', !single && 'sm:grid-cols-2 sm:gap-x-4')}>{children}</div>
+}
+
+function Choice({
+  icon: Icon,
+  label,
+  hint,
+  count,
+  selected,
   onClick,
-  children,
 }: {
-  active: boolean
+  icon?: LucideIcon
+  label: string
+  hint?: string
+  count?: number
+  selected: boolean
   onClick: () => void
-  children: React.ReactNode
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={active}
+      aria-pressed={selected}
       className={cn(
-        'flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm transition-colors duration-200',
-        active
-          ? 'border-foreground bg-foreground text-background'
-          : 'border-border text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+        'flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+        selected ? 'bg-secondary' : 'hover:bg-secondary/60',
       )}
     >
-      {children}
+      <span
+        className={cn(
+          'flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors',
+          selected ? 'bg-primary text-accent' : Icon ? 'bg-secondary text-primary' : 'border border-input',
+        )}
+      >
+        {selected ? (
+          <Check className="size-[18px]" strokeWidth={2.5} aria-hidden="true" />
+        ) : (
+          Icon && <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={cn('block text-[15px] leading-5 text-foreground', selected ? 'font-semibold' : 'font-medium')}>
+          {label}
+        </span>
+        {hint && <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground">{hint}</span>}
+      </span>
+      {count !== undefined && (
+        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+          {count}
+          <span className="sr-only"> bien{count > 1 ? 's' : ''}</span>
+        </span>
+      )}
     </button>
   )
 }
 
-function Stepper({
+/** Un minimum se lit comme une portée : tout ce qui est à droite du choix est accepté. */
+function MinimumScale({
   label,
+  unit,
+  steps,
   value,
   onChange,
 }: {
   label: string
+  unit?: string
+  steps: readonly number[]
   value: number
-  onChange: (v: number) => void
+  onChange: (value: number) => void
 }) {
+  const suffix = unit ? ` ${unit}` : ''
   return (
-    <div className="flex items-center justify-between gap-4 py-3">
-      <span className="text-sm text-foreground">{label}</span>
-      <div className="flex items-center gap-3">
-        <StepButton
-          label={`Réduire ${label.toLowerCase()}`}
-          disabled={value === 0}
-          onClick={() => onChange(Math.max(0, value - 1))}
-        >
-          <Minus className="size-4" />
-        </StepButton>
-        <span className="w-16 text-center text-sm font-medium text-foreground">
-          {value === 0 ? 'Indifférent' : `${value} +`}
-        </span>
-        <StepButton
-          label={`Augmenter ${label.toLowerCase()}`}
-          disabled={value === 6}
-          onClick={() => onChange(Math.min(6, value + 1))}
-        >
-          <Plus className="size-4" />
-        </StepButton>
+    <div role="group" aria-label={`${label}, au minimum`}>
+      <p className="flex items-baseline justify-between gap-3">
+        <span className="text-[15px] font-semibold text-foreground">{label}</span>
+        <span className="text-sm text-muted-foreground">{value === 0 ? 'Indifférent' : `${value}${suffix} ou plus`}</span>
+      </p>
+      <div className="mt-3 flex overflow-hidden rounded-xl bg-secondary">
+        {steps.map((step) => {
+          const chosen = step === value
+          const accepted = value > 0 && step > value
+          return (
+            <button
+              key={step}
+              type="button"
+              aria-pressed={chosen}
+              aria-label={step === 0 ? 'Indifférent' : `${step}${suffix} ou plus`}
+              onClick={() => onChange(step)}
+              className={cn(
+                'h-12 min-w-0 flex-1 cursor-pointer text-[15px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                chosen
+                  ? 'bg-primary text-primary-foreground'
+                  : accepted
+                    ? 'bg-primary/15 text-primary'
+                    : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {step === 0 ? <span className="text-[13px]">Toutes</span> : step}
+            </button>
+          )
+        })}
       </div>
     </div>
-  )
-}
-
-function StepButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string
-  disabled?: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex size-8 items-center justify-center rounded-full border border-border text-foreground transition-colors duration-200 hover:border-foreground/40 disabled:opacity-35"
-    >
-      {children}
-    </button>
   )
 }
 
 function BudgetField({
   label,
+  placeholder,
   value,
   rent,
   onChange,
 }: {
   label: string
+  placeholder: string
   value: number | null
   rent: boolean
   onChange: (v: number | null) => void
@@ -603,23 +553,20 @@ function BudgetField({
   }
 
   return (
-    <label className="flex-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="mt-1.5 flex items-center rounded-xl border border-border px-3 py-2 focus-within:border-foreground/40">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          placeholder="Sans limite"
-          value={text ?? value ?? ''}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && commit()}
-          className="w-full bg-transparent text-sm font-medium text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-          aria-label={`${label} du budget`}
-        />
-        <span className="shrink-0 text-xs text-muted-foreground">{rent ? '$/mois' : '$'}</span>
-      </span>
+    <label className="flex h-12 min-w-0 items-center gap-2 rounded-xl bg-secondary px-4 focus-within:ring-2 focus-within:ring-ring sm:flex-1">
+      <span className="text-[15px] text-muted-foreground">{label}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        placeholder={placeholder}
+        value={text ?? value ?? ''}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        className="w-full min-w-0 bg-transparent text-base font-semibold text-foreground outline-none [appearance:textfield] placeholder:font-normal placeholder:text-muted-foreground [&::-webkit-inner-spin-button]:appearance-none"
+      />
+      <span className="shrink-0 text-sm text-muted-foreground">{rent ? '$/mois' : '$'}</span>
     </label>
   )
 }

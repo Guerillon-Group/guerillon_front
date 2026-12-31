@@ -50,31 +50,10 @@ export function filterOptions(pool: Listing[]) {
 
 const isRent = (transaction: Transaction) => transaction === 'À louer'
 
-/** Le budget porte sur le loyer mensuel en location, sur le prix de vente sinon. */
-const budgetPool = (transaction: Transaction, pool: Listing[]) =>
-  pool.filter((l) => l.status === (isRent(transaction) ? 'À louer' : 'À vendre'))
-
-/** Bornes du curseur. Elles ne servent qu'à l'affichage : sans choix, aucun prix n'est exclu. */
-export function priceBounds(transaction: Transaction, pool: Listing[] = []) {
-  const rent = isRent(transaction)
-  const step = rent ? 50 : 5000
-  const highest = Math.max(0, ...budgetPool(transaction, pool).map((l) => l.price))
-  return { min: 0, max: Math.ceil((highest || (rent ? 5000 : 500000)) / step) * step, step, rent }
-}
-
-export function priceHistogram(transaction: Transaction, pool: Listing[], max: number, buckets = 26) {
-  const width = max / buckets
-  const counts = Array.from({ length: buckets }, () => 0)
-
-  for (const l of budgetPool(transaction, pool)) {
-    const i = Math.min(buckets - 1, Math.floor(l.price / width))
-    for (let d = -3; d <= 3; d += 1) {
-      const j = i + d
-      if (j >= 0 && j < buckets) counts[j] += 1 / (1 + Math.abs(d) * 1.6)
-    }
-  }
-
-  return counts.map((count, i) => ({ from: i * width, to: (i + 1) * width, count }))
+/** Montants proposés d'un geste, en dollars : loyer mensuel ou prix de vente. */
+export const budgetSteps = {
+  rent: [500, 1000, 2500, 5000],
+  sale: [50000, 100000, 250000, 500000],
 }
 
 export function defaultFilters(transaction: Transaction = 'Tout'): Filters {
