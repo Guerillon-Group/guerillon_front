@@ -1,720 +1,389 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import {
-  AlertCircle,
-  BadgeCheck,
-  Building,
-  CheckCircle2,
-  Clock,
-  FileCheck,
-  FileText,
-  Landmark,
-  Plus,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-  UploadCloud,
-  UserCheck,
-} from 'lucide-react'
+import { FileText, Landmark, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import type { Tone } from '@/lib/dashboard'
 import { useOwnerMutations } from '@/mutations/useOwnerMutations'
-import { cn } from '@/lib/utils'
+import { FormDialog, LoadError, SelectField, Skeleton, StatusText, TextField, panelClass, quietClass } from './dashboard-ui'
+
+const documentTypes = [
+  { value: 'title_deed', label: 'Titre foncier', hint: 'Ou certificat d’enregistrement' },
+  { value: 'id_card', label: 'Pièce d’identité', hint: 'Carte d’identité ou passeport' },
+  { value: 'tax_certificate', label: 'Attestation fiscale', hint: 'Ou quittance' },
+  { value: 'power_of_attorney', label: 'Procuration', hint: 'Ou mandat notarié' },
+]
+
+const requestTypes = [
+  { value: 'mandate', label: 'Mandat exclusif', hint: 'Confier la gestion d’un bien à MBIYO' },
+  { value: 'verification', label: 'Vérification d’un titre', hint: 'Contrôle au cadastre' },
+  { value: 'withdrawal', label: 'Relevé ou virement', hint: 'Loyers et ventes' },
+  { value: 'support', label: 'Aide juridique', hint: 'Notaire et contrats' },
+]
+
+const documentStatus: Record<string, [string, Tone]> = {
+  pending: ['En examen', 'waiting'],
+  approved: ['Accepté', 'done'],
+  rejected: ['Refusé', 'stopped'],
+}
+
+const requestStatus: Record<string, [string, Tone]> = {
+  pending: ['En attente', 'waiting'],
+  in_progress: ['En cours', 'waiting'],
+  resolved: ['Traitée', 'done'],
+  closed: ['Clôturée', 'stopped'],
+}
+
+const labelOf = (options: { value: string; label: string }[], value: string) =>
+  options.find((option) => option.value === value)?.label ?? value
+
+type OwnerApi = ReturnType<typeof useOwnerMutations>
+type Removal = { title: string; description: string; run: () => Promise<unknown> }
 
 export function OwnerKycPanel() {
-  const {
-    loading,
-    error,
-    profile,
-    documents,
-    bankAccounts,
-    requests,
-    fetchOwnerOverview,
-    saveOwnerProfile,
-    uploadDocument,
-    deleteDocument,
-    addBankAccount,
-    deleteBankAccount,
-    createRequest,
-  } = useOwnerMutations()
-
-  // Form states
-  const [profileFormOpen, setProfileFormOpen] = useState(false)
-  const [companyName, setCompanyName] = useState('')
-  const [idCardNumber, setIdCardNumber] = useState('')
-  const [taxNumber, setTaxNumber] = useState('')
-  const [address, setAddress] = useState('')
-
-  const [docModalOpen, setDocModalOpen] = useState(false)
-  const [docType, setDocType] = useState('title_deed')
-  const [docName, setDocName] = useState('')
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-
-  const [bankModalOpen, setBankModalOpen] = useState(false)
-  const [bankName, setBankName] = useState('')
-  const [accountName, setAccountName] = useState('')
-  const [accountNumber, setAccountNumber] = useState('')
-  const [swiftCode, setSwiftCode] = useState('')
-
-  const [requestModalOpen, setRequestModalOpen] = useState(false)
-  const [reqType, setReqType] = useState('mandate')
-  const [reqSubject, setReqSubject] = useState('')
-  const [reqMessage, setReqMessage] = useState('')
-
-  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const api = useOwnerMutations()
+  const { profile, documents, bankAccounts, requests, loaded, loadFailed, fetchOwnerOverview } = api
+  const [open, setOpen] = useState<'identity' | 'document' | 'bank' | 'request' | null>(null)
+  const [removal, setRemoval] = useState<Removal | null>(null)
 
   useEffect(() => {
-    fetchOwnerOverview()
+    void fetchOwnerOverview()
   }, [fetchOwnerOverview])
 
-  useEffect(() => {
-    if (profile) {
-      setCompanyName(profile.company_name || '')
-      setIdCardNumber(profile.id_card_number || '')
-      setTaxNumber(profile.tax_number || '')
-      setAddress(profile.address || '')
-    }
-  }, [profile])
-
-  // Submit Profile KYC
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setFeedbackMsg(null)
-    try {
-      await saveOwnerProfile({
-        company_name: companyName,
-        id_card_number: idCardNumber,
-        tax_number: taxNumber,
-        address,
-      })
-      setProfileFormOpen(false)
-      setFeedbackMsg({ type: 'success', text: 'Profil propriétaire mis à jour avec succès.' })
-    } catch (err: any) {
-      setFeedbackMsg({ type: 'error', text: err?.message || 'Erreur lors de la sauvegarde du profil.' })
-    }
+  if (loadFailed) return <LoadError message="Votre dossier n’a pas pu être chargé en entier." onRetry={fetchOwnerOverview} />
+  if (!loaded) {
+    return (
+      <div className="flex flex-col gap-6">
+        <span className="sr-only" role="status">
+          Chargement du dossier
+        </span>
+        <Skeleton className="h-40 rounded-3xl" />
+        <Skeleton className="h-72 rounded-3xl" />
+      </div>
+    )
   }
 
-  // Upload Document
-  const handleUploadDoc = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedFile) {
-      setFeedbackMsg({ type: 'error', text: 'Veuillez sélectionner un fichier à téléverser.' })
-      return
-    }
-    setFeedbackMsg(null)
-    try {
-      await uploadDocument({
-        document_type: docType,
-        name: docName || selectedFile.name,
-        file: selectedFile,
-      })
-      setDocModalOpen(false)
-      setDocName('')
-      setSelectedFile(null)
-      setFeedbackMsg({ type: 'success', text: 'Document transmis et en cours de vérification.' })
-    } catch (err: any) {
-      setFeedbackMsg({ type: 'error', text: err?.message || 'Échec du téléversement du document.' })
-    }
-  }
+  const missing = [
+    !profile?.id_card_number && 'votre identité',
+    documents.length === 0 && 'un justificatif',
+    bankAccounts.length === 0 && 'un compte bancaire',
+  ].filter(Boolean) as string[]
 
-  // Add Bank Account
-  const handleAddBank = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!bankName || !accountNumber || !accountName) {
-      setFeedbackMsg({ type: 'error', text: 'Remplissez les champs obligatoires du compte bancaire.' })
-      return
-    }
-    setFeedbackMsg(null)
-    try {
-      await addBankAccount({
-        bank_name: bankName,
-        account_name: accountName,
-        account_number: accountNumber,
-        swift_code: swiftCode,
-        is_primary: bankAccounts.length === 0,
-      })
-      setBankModalOpen(false)
-      setBankName('')
-      setAccountName('')
-      setAccountNumber('')
-      setSwiftCode('')
-      setFeedbackMsg({ type: 'success', text: 'Coordonnées bancaires ajoutées avec succès.' })
-    } catch (err: any) {
-      setFeedbackMsg({ type: 'error', text: err?.message || 'Erreur lors de l’ajout du compte bancaire.' })
-    }
-  }
-
-  // Create Request
-  const handleCreateRequest = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!reqSubject || !reqMessage) {
-      setFeedbackMsg({ type: 'error', text: 'Saisissez le sujet et le message de votre demande.' })
-      return
-    }
-    setFeedbackMsg(null)
-    try {
-      await createRequest({
-        type: reqType,
-        subject: reqSubject,
-        message: reqMessage,
-      })
-      setRequestModalOpen(false)
-      setReqSubject('')
-      setReqMessage('')
-      setFeedbackMsg({ type: 'success', text: 'Votre demande de mandat ou vérification a été soumise.' })
-    } catch (err: any) {
-      setFeedbackMsg({ type: 'error', text: err?.message || 'Échec d’envoi de la demande.' })
-    }
-  }
-
-  const kycStatus = profile?.status || 'pending'
+  const heading =
+    profile?.status === 'verified'
+      ? 'Votre dossier est vérifié.'
+      : profile?.status === 'rejected'
+        ? 'Votre dossier est à corriger.'
+        : missing.length > 0
+          ? 'Votre dossier est incomplet.'
+          : 'Votre dossier est en cours d’examen.'
 
   return (
-    <div className="mt-8 flex flex-col gap-8">
-      {feedbackMsg && (
-        <div
-          className={cn(
-            'flex items-center gap-3 rounded-2xl p-4 text-xs font-semibold shadow-xs',
-            feedbackMsg.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200',
-          )}
+    <div className="flex flex-col gap-6">
+      <section className="rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
+        <h2 className="font-display text-[clamp(1.5rem,1.2rem+1.2vw,2.125rem)] leading-tight font-semibold tracking-[-0.03em]">
+          {heading}
+        </h2>
+        <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-white/85">
+          {missing.length > 0
+            ? `Il manque ${new Intl.ListFormat('fr').format(missing)}. Ces éléments servent à verser vos revenus et à rassurer vos acquéreurs.`
+            : 'Il sert à verser vos revenus et à rassurer vos acquéreurs.'}
+        </p>
+      </section>
+
+      <div className={`${panelClass} divide-y divide-border`}>
+        <Section
+          title="Identité"
+          action={profile ? 'Modifier' : 'Renseigner'}
+          onAction={() => setOpen('identity')}
+          empty={!profile && 'Votre pièce d’identité, votre numéro d’impôt et votre adresse.'}
         >
-          {feedbackMsg.type === 'success' ? (
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-          ) : (
-            <AlertCircle className="size-4 shrink-0 text-red-600" />
+          {profile && (
+            <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+              {[
+                ['Carte d’identité ou passeport', profile.id_card_number],
+                ['Numéro d’impôt', profile.tax_number],
+                ['Adresse', profile.address],
+                ['Société', profile.company_name],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-sm text-muted-foreground">{label}</dt>
+                  <dd className="text-[15px] font-medium break-words text-foreground">{value || 'Non renseigné'}</dd>
+                </div>
+              ))}
+            </dl>
           )}
-          <span>{feedbackMsg.text}</span>
-        </div>
-      )}
+        </Section>
 
-      {/* Overview Banner & Status Badge */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-white p-6 shadow-xs md:p-8">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-[#16381e]/10 text-[#16381e]">
-              <ShieldCheck className="size-7 text-[#c5a059]" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-xl font-extrabold tracking-tight text-[#16381e]">
-                  Vérification KYC & Dossier Propriétaire
-                </h2>
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-bold border',
-                    kycStatus === 'verified'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : kycStatus === 'rejected'
-                        ? 'bg-red-50 text-red-700 border-red-200'
-                        : 'bg-amber-50 text-amber-800 border-amber-200',
-                  )}
-                >
-                  {kycStatus === 'verified' ? (
-                    <>
-                      <BadgeCheck className="size-3.5 fill-emerald-600 text-white" />
-                      Vérifié & Certifié MBIYO
-                    </>
-                  ) : kycStatus === 'rejected' ? (
-                    <>
-                      <ShieldAlert className="size-3.5 text-red-600" />
-                      Dossier à corriger
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="size-3.5 text-amber-600 animate-spin" />
-                      Vérification en cours
-                    </>
-                  )}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground max-w-2xl leading-relaxed">
-                Renseignez vos identifiants fonciers et bancaires pour recevoir vos loyers, valider vos mandats de vente et garantir un titre sécurisé à vos acquéreurs.
-              </p>
-            </div>
-          </div>
-
-          <Button
-            onClick={() => setProfileFormOpen(!profileFormOpen)}
-            variant="outline"
-            size="sm"
-            className="rounded-full border-[#16381e]/20 px-4 font-bold text-[#16381e] hover:bg-secondary shrink-0"
-          >
-            <UserCheck className="size-4 text-[#c5a059]" />
-            {profileFormOpen ? 'Fermer le profil' : 'Éditer mes données KYC'}
-          </Button>
-        </div>
-
-        {/* Profile Edit Form Drawer */}
-        {profileFormOpen && (
-          <form onSubmit={handleSaveProfile} className="mt-6 border-t border-border/60 pt-6">
-            <h3 className="text-sm font-bold text-[#16381e] mb-4">Informations d'identité & Légales</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="company-name" className="block text-xs font-bold text-foreground mb-1">
-                  Nom de la Société / Entité (optionnel)
-                </label>
-                <input
-                  id="company-name"
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Ex: Immobilière du Kivu SARL"
-                  className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium outline-none focus:border-primary"
+        <Section
+          title="Justificatifs"
+          action="Ajouter"
+          onAction={() => setOpen('document')}
+          empty={documents.length === 0 && 'Titre foncier, pièce d’identité, attestation fiscale ou procuration.'}
+        >
+          <ul className="flex flex-col gap-4">
+            {documents.map((doc) => {
+              const [status, tone] = documentStatus[doc.status] ?? documentStatus.pending
+              return (
+                <Row
+                  key={doc.id}
+                  icon={FileText}
+                  title={doc.name}
+                  detail={labelOf(documentTypes, doc.document_type)}
+                  status={<StatusText tone={tone}>{status}</StatusText>}
+                  onRemove={() =>
+                    setRemoval({
+                      title: 'Supprimer ce document ?',
+                      description: `« ${doc.name} » sera retiré de votre dossier.`,
+                      run: () => api.deleteDocument(doc.id),
+                    })
+                  }
                 />
-              </div>
+              )
+            })}
+          </ul>
+        </Section>
 
-              <div>
-                <label htmlFor="id-card" className="block text-xs font-bold text-foreground mb-1">
-                  Numéro Carte d'Identité / Passeport
-                </label>
-                <input
-                  id="id-card"
-                  type="text"
-                  value={idCardNumber}
-                  onChange={(e) => setIdCardNumber(e.target.value)}
-                  placeholder="Ex: PP-84920492-CD"
-                  className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium outline-none focus:border-primary"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="tax-number" className="block text-xs font-bold text-foreground mb-1">
-                  Numéro d'Impôt / NIF
-                </label>
-                <input
-                  id="tax-number"
-                  type="text"
-                  value={taxNumber}
-                  onChange={(e) => setTaxNumber(e.target.value)}
-                  placeholder="Ex: A-2940291-K"
-                  className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium outline-none focus:border-primary"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="owner-address" className="block text-xs font-bold text-foreground mb-1">
-                  Adresse Résidentielle Principale
-                </label>
-                <input
-                  id="owner-address"
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Ex: Av. Karisimbi, Goma, RDC"
-                  className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium outline-none focus:border-primary"
-                />
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setProfileFormOpen(false)}>
-                Annuler
-              </Button>
-              <Button
-                type="submit"
-                disabled={loading}
-                size="sm"
-                className="rounded-full bg-[#16381e] px-6 text-xs font-bold text-white"
-              >
-                {loading ? 'Enregistrement...' : 'Enregistrer le Profil'}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
-
-      {/* Grid 2 Columns: Documents & Bank Accounts */}
-      <div className="grid gap-8 lg:grid-cols-2">
-        {/* SECTION 1: DOCUMENTS KYC & TITRES FONCIERS */}
-        <div className="flex flex-col rounded-3xl border border-border/80 bg-white p-6 shadow-xs">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <FileCheck className="size-5 text-[#c5a059]" />
-              <h3 className="font-display text-base font-bold text-[#16381e]">Titres & Pièces Justificatives</h3>
-            </div>
-            <Button
-              onClick={() => setDocModalOpen(!docModalOpen)}
-              size="xs"
-              className="gap-1 rounded-full bg-[#16381e] px-3 text-[11px] font-bold text-white"
-            >
-              <Plus className="size-3" />
-              Ajouter un document
-            </Button>
-          </div>
-
-          {docModalOpen && (
-            <form onSubmit={handleUploadDoc} className="mt-4 rounded-2xl bg-secondary/40 p-4 border border-border">
-              <h4 className="text-xs font-bold text-[#16381e] mb-3">Téléverser une pièce justificative</h4>
-
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="doc-type" className="block text-[11px] font-bold text-foreground mb-1">
-                    Type de document
-                  </label>
-                  <select
-                    id="doc-type"
-                    value={docType}
-                    onChange={(e) => setDocType(e.target.value)}
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  >
-                    <option value="title_deed">Titre Foncier / Certificat d'enregistrement</option>
-                    <option value="id_card">Carte d'Identité / Passeport</option>
-                    <option value="tax_certificate">Attestation Fiscale / Quittance</option>
-                    <option value="power_of_attorney">Procuration / Mandat notarié</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="doc-name" className="block text-[11px] font-bold text-foreground mb-1">
-                    Nom du document (optionnel)
-                  </label>
-                  <input
-                    id="doc-name"
-                    type="text"
-                    value={docName}
-                    onChange={(e) => setDocName(e.target.value)}
-                    placeholder="Ex: Titre Foncier Parcelle 480 - Himbi"
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="doc-file" className="block text-[11px] font-bold text-foreground mb-1">
-                    Fichier (PDF, PNG, JPG - Max 10 Mo)
-                  </label>
-                  <input
-                    id="doc-file"
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4 flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="xs" onClick={() => setDocModalOpen(false)}>
-                  Annuler
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={loading || !selectedFile}
-                  size="xs"
-                  className="rounded-full bg-[#16381e] px-4 font-bold text-white"
-                >
-                  <UploadCloud className="size-3 mr-1" />
-                  {loading ? 'Téléversement...' : 'Transmettre'}
-                </Button>
-              </div>
-            </form>
-          )}
-
-          <div className="mt-5 flex flex-col divide-y divide-border/60">
-            {documents.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                Aucun document n'a été téléversé pour le moment.
-              </p>
-            ) : (
-              documents.map((doc) => (
-                <div key={doc.id} className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-9 items-center justify-center rounded-xl bg-secondary text-[#16381e]">
-                      <FileText className="size-4" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-[#16381e]">{doc.name}</h4>
-                      <p className="text-[10px] text-muted-foreground capitalize">
-                        Type: {doc.document_type.replace('_', ' ')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        'rounded-full px-2 py-0.5 text-[10px] font-bold border',
-                        doc.status === 'approved'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : doc.status === 'rejected'
-                            ? 'bg-red-50 text-red-700 border-red-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200',
-                      )}
-                    >
-                      {doc.status === 'approved' ? 'Approuvé' : doc.status === 'rejected' ? 'Rejeté' : 'En examen'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => deleteDocument(doc.id)}
-                      className="text-muted-foreground hover:text-red-600 transition-colors p-1"
-                      title="Supprimer"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* SECTION 2: COORDONNÉES BANCAIRES & REVERSEMENT */}
-        <div className="flex flex-col rounded-3xl border border-border/80 bg-white p-6 shadow-xs">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Landmark className="size-5 text-[#c5a059]" />
-              <h3 className="font-display text-base font-bold text-[#16381e]">Comptes Bancaires & RIB</h3>
-            </div>
-            <Button
-              onClick={() => setBankModalOpen(!bankModalOpen)}
-              size="xs"
-              className="gap-1 rounded-full bg-[#16381e] px-3 text-[11px] font-bold text-white"
-            >
-              <Plus className="size-3" />
-              Ajouter un RIB
-            </Button>
-          </div>
-
-          {bankModalOpen && (
-            <form onSubmit={handleAddBank} className="mt-4 rounded-2xl bg-secondary/40 p-4 border border-border">
-              <h4 className="text-xs font-bold text-[#16381e] mb-3">Coordonnées de reversement des loyers/ventes</h4>
-
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="bank-name" className="block text-[11px] font-bold text-foreground mb-1">
-                    Nom de la Banque
-                  </label>
-                  <input
-                    id="bank-name"
-                    type="text"
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    placeholder="Ex: Rawbank, equity bcdc, TMB..."
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="account-name" className="block text-[11px] font-bold text-foreground mb-1">
-                    Nom du Titulaire du Compte
-                  </label>
-                  <input
-                    id="account-name"
-                    type="text"
-                    value={accountName}
-                    onChange={(e) => setAccountName(e.target.value)}
-                    placeholder="Ex: Sarah Mukendi"
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="account-num" className="block text-[11px] font-bold text-foreground mb-1">
-                    Numéro de Compte / IBAN
-                  </label>
-                  <input
-                    id="account-num"
-                    type="text"
-                    value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
-                    placeholder="Ex: 00018-0294029402-92"
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="swift" className="block text-[11px] font-bold text-foreground mb-1">
-                    Code SWIFT / BIC (optionnel)
-                  </label>
-                  <input
-                    id="swift"
-                    type="text"
-                    value={swiftCode}
-                    onChange={(e) => setSwiftCode(e.target.value)}
-                    placeholder="Ex: RAWBCCD3"
-                    className="w-full rounded-xl border border-input bg-white px-3 py-1.5 text-xs font-medium outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4 flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="xs" onClick={() => setBankModalOpen(false)}>
-                  Annuler
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  size="xs"
-                  className="rounded-full bg-[#16381e] px-4 font-bold text-white"
-                >
-                  {loading ? 'Enregistrement...' : 'Enregistrer le RIB'}
-                </Button>
-              </div>
-            </form>
-          )}
-
-          <div className="mt-5 flex flex-col divide-y divide-border/60">
-            {bankAccounts.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                Aucun compte bancaire enregistré.
-              </p>
-            ) : (
-              bankAccounts.map((b) => (
-                <div key={b.id} className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-9 items-center justify-center rounded-xl bg-secondary text-[#16381e]">
-                      <Building className="size-4" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-[#16381e]">
-                        {b.bank_name} {b.is_primary && <span className="text-[#c5a059]">(Principal)</span>}
-                      </h4>
-                      <p className="text-[10px] text-muted-foreground">
-                        {b.account_name} — N° {b.account_number}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => deleteBankAccount(b.id)}
-                    className="text-muted-foreground hover:text-red-600 transition-colors p-1"
-                    title="Supprimer"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 3: DEMANDES DE MANDAT & SUPPORT PROPRIÉTAIRE */}
-      <div className="rounded-3xl border border-border/80 bg-white p-6 shadow-xs">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-base font-bold text-[#16381e]">Demandes de Mandat & Assistance</h3>
-            <p className="text-xs text-muted-foreground">
-              Demandez un suivi notarié, un mandat d'exclusivité ou l'évaluation de vos titres par les juristes MBIYO.
-            </p>
-          </div>
-          <Button
-            onClick={() => setRequestModalOpen(!requestModalOpen)}
-            size="sm"
-            className="gap-1 rounded-full bg-[#16381e] px-4 text-xs font-bold text-white shrink-0"
-          >
-            <Plus className="size-3.5" />
-            Nouvelle Demande
-          </Button>
-        </div>
-
-        {requestModalOpen && (
-          <form onSubmit={handleCreateRequest} className="mt-4 rounded-2xl bg-secondary/40 p-4 border border-border">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="req-type" className="block text-xs font-bold text-foreground mb-1">
-                  Type de requête
-                </label>
-                <select
-                  id="req-type"
-                  value={reqType}
-                  onChange={(e) => setReqType(e.target.value)}
-                  className="w-full rounded-xl border border-input bg-white px-3 py-2 text-xs font-medium outline-none"
-                >
-                  <option value="mandate">Demande de Mandat Exclusif MBIYO</option>
-                  <option value="verification">Vérification de Titre Foncier au Cadastre</option>
-                  <option value="withdrawal">Relevé & Reversement de Loyers</option>
-                  <option value="support">Assistance Juridique / Notariale</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="req-subject" className="block text-xs font-bold text-foreground mb-1">
-                  Sujet de la demande
-                </label>
-                <input
-                  id="req-subject"
-                  type="text"
-                  value={reqSubject}
-                  onChange={(e) => setReqSubject(e.target.value)}
-                  placeholder="Ex: Mandat de vente Villa Kyeshero"
-                  className="w-full rounded-xl border border-input bg-white px-3 py-2 text-xs font-medium outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="mt-3">
-              <label htmlFor="req-message" className="block text-xs font-bold text-foreground mb-1">
-                Message & Détails
-              </label>
-              <textarea
-                id="req-message"
-                rows={3}
-                value={reqMessage}
-                onChange={(e) => setReqMessage(e.target.value)}
-                placeholder="Précisez votre demande, les références du bien ou vos disponibilités pour un rdv..."
-                className="w-full rounded-xl border border-input bg-white px-3 py-2 text-xs font-medium outline-none"
+        <Section
+          title="Compte bancaire"
+          action="Ajouter"
+          onAction={() => setOpen('bank')}
+          empty={bankAccounts.length === 0 && 'Le compte sur lequel vos loyers et vos ventes seront versés.'}
+        >
+          <ul className="flex flex-col gap-4">
+            {bankAccounts.map((account) => (
+              <Row
+                key={account.id}
+                icon={Landmark}
+                title={account.bank_name}
+                detail={`${account.account_name}, compte finissant par ${account.account_number.slice(-4)}`}
+                status={account.is_primary && <StatusText tone="done">Principal</StatusText>}
+                onRemove={() =>
+                  setRemoval({
+                    title: 'Supprimer ce compte ?',
+                    description: `Vos revenus ne pourront plus être versés sur ce compte ${account.bank_name}.`,
+                    run: () => api.deleteBankAccount(account.id),
+                  })
+                }
               />
-            </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setRequestModalOpen(false)}>
-                Annuler
-              </Button>
-              <Button
-                type="submit"
-                disabled={loading}
-                size="sm"
-                className="rounded-full bg-[#16381e] px-6 text-xs font-bold text-white"
-              >
-                {loading ? 'Envoi...' : 'Soumettre la Demande'}
-              </Button>
-            </div>
-          </form>
-        )}
-
-        <div className="mt-6 flex flex-col divide-y divide-border/60">
-          {requests.length === 0 ? (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              Aucune demande enregistrée. Soumettez une requête pour contacter le pôle juridique & gestion MBIYO.
-            </p>
-          ) : (
-            requests.map((req) => (
-              <div key={req.id} className="flex items-start justify-between py-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-[#16381e]">{req.subject}</h4>
-                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold capitalize text-muted-foreground">
-                      {req.type}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground max-w-xl">{req.message}</p>
-                </div>
-
-                <span
-                  className={cn(
-                    'rounded-full px-2.5 py-0.5 text-[10px] font-bold border shrink-0',
-                    req.status === 'resolved'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : req.status === 'in_progress'
-                        ? 'bg-blue-50 text-blue-700 border-blue-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200',
-                  )}
-                >
-                  {req.status === 'resolved'
-                    ? 'Traitée'
-                    : req.status === 'in_progress'
-                      ? 'En cours'
-                      : 'En attente'}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
+            ))}
+          </ul>
+        </Section>
       </div>
+
+      <section className={panelClass}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="font-display text-xl font-semibold tracking-[-0.02em] text-primary">Mes demandes</h3>
+            <p className="mt-1 text-[15px] text-muted-foreground">Mandat, vérification de titre, virement ou aide juridique.</p>
+          </div>
+          <Button type="button" variant="outline" className={quietClass} onClick={() => setOpen('request')}>
+            <Plus className="size-4" aria-hidden="true" />
+            Faire une demande
+          </Button>
+        </div>
+        {requests.length > 0 && (
+          <ul className="mt-4 divide-y divide-border">
+            {requests.map((request) => {
+              const [status, tone] = requestStatus[request.status] ?? requestStatus.pending
+              return (
+                <li key={request.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-foreground">{request.subject}</p>
+                    <p className="text-sm text-muted-foreground">{labelOf(requestTypes, request.type)}</p>
+                    <p className="mt-1.5 max-w-[65ch] text-[15px] leading-relaxed text-foreground/80">{request.message}</p>
+                  </div>
+                  <StatusText tone={tone}>{status}</StatusText>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      {open === 'identity' && <IdentityForm api={api} onClose={() => setOpen(null)} />}
+      {open === 'document' && <DocumentForm api={api} onClose={() => setOpen(null)} />}
+      {open === 'bank' && <BankForm api={api} onClose={() => setOpen(null)} />}
+      {open === 'request' && <RequestForm api={api} onClose={() => setOpen(null)} />}
+      {removal && (
+        <FormDialog
+          title={removal.title}
+          submitLabel="Supprimer"
+          pendingLabel="Suppression…"
+          destructive
+          onSubmit={removal.run}
+          onClose={() => setRemoval(null)}
+        >
+          <p className="text-[15px] leading-relaxed text-foreground">{removal.description}</p>
+        </FormDialog>
+      )}
     </div>
+  )
+}
+
+function Section({
+  title,
+  action,
+  onAction,
+  empty,
+  children,
+}: {
+  title: string
+  action: string
+  onAction: () => void
+  empty: string | false
+  children: React.ReactNode
+}) {
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[170px_minmax(0,1fr)_auto]">
+      <h3 className="self-center font-display text-lg font-semibold text-primary md:self-start md:pt-2">{title}</h3>
+      <div className="order-last col-span-2 min-w-0 md:order-none md:col-span-1 md:pt-2.5">
+        {empty ? <p className="text-[15px] leading-relaxed text-muted-foreground">{empty}</p> : children}
+      </div>
+      <Button type="button" variant="outline" className={quietClass} aria-label={`${action} : ${title}`} onClick={onAction}>
+        {action}
+      </Button>
+    </section>
+  )
+}
+
+function Row({
+  icon: Icon,
+  title,
+  detail,
+  status,
+  onRemove,
+}: {
+  icon: typeof FileText
+  title: string
+  detail: string
+  status?: React.ReactNode
+  onRemove: () => void
+}) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+        <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-semibold text-foreground">{title}</p>
+          <p className="text-sm text-muted-foreground">{detail}</p>
+        </div>
+        {status}
+      </div>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Supprimer ${title}`}
+        className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-destructive/5 hover:text-destructive focus-visible:ring-3 focus-visible:ring-ring/30"
+      >
+        <Trash2 className="size-[18px]" strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </li>
+  )
+}
+
+type FormProps = { api: OwnerApi; onClose: () => void }
+
+/** Champs texte d'un formulaire, reliés à un même état. */
+function useFields<T extends Record<string, string>>(initial: T) {
+  const [values, setValues] = useState(initial)
+  const bind = (key: keyof T) => ({
+    value: values[key],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => setValues((prev) => ({ ...prev, [key]: event.target.value })),
+  })
+  return [values, bind] as const
+}
+
+function IdentityForm({ api, onClose }: FormProps) {
+  const [values, bind] = useFields({
+    id_card_number: api.profile?.id_card_number || '',
+    tax_number: api.profile?.tax_number || '',
+    address: api.profile?.address || '',
+    company_name: api.profile?.company_name || '',
+  })
+  return (
+    <FormDialog
+      title="Votre identité"
+      submitLabel="Enregistrer"
+      pendingLabel="Enregistrement…"
+      onSubmit={() => api.saveOwnerProfile(values)}
+      onClose={onClose}
+    >
+      <TextField label="Numéro de carte d’identité ou de passeport" {...bind('id_card_number')} />
+      <TextField label="Numéro d’impôt" {...bind('tax_number')} />
+      <TextField label="Adresse" placeholder="Av. Karisimbi, Goma" {...bind('address')} />
+      <TextField label="Société (facultatif)" {...bind('company_name')} />
+    </FormDialog>
+  )
+}
+
+function DocumentForm({ api, onClose }: FormProps) {
+  const [type, setType] = useState('title_deed')
+  const [file, setFile] = useState<File | null>(null)
+  const [values, bind] = useFields({ name: '' })
+  return (
+    <FormDialog
+      title="Ajouter un justificatif"
+      submitLabel="Envoyer"
+      pendingLabel="Envoi…"
+      onSubmit={async () => {
+        if (!file) throw { message: 'Choisissez un fichier.' }
+        await api.uploadDocument({ document_type: type, name: values.name.trim() || file.name, file })
+      }}
+      onClose={onClose}
+    >
+      <SelectField label="Type de document" value={type} onChange={setType} options={documentTypes} />
+      <TextField
+        label="Fichier"
+        hint="PDF ou image, 10 Mo au maximum."
+        type="file"
+        required
+        accept="image/*,application/pdf"
+        className="w-full cursor-pointer rounded-xl border border-dashed border-primary/30 bg-secondary p-3 text-[15px] outline-none file:mr-4 file:h-10 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary file:px-4 file:font-semibold file:text-primary-foreground focus-visible:ring-3 focus-visible:ring-ring/20"
+        onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+      />
+      <TextField label="Nom du document (facultatif)" placeholder="Titre foncier, parcelle 480 à Himbi" {...bind('name')} />
+    </FormDialog>
+  )
+}
+
+function BankForm({ api, onClose }: FormProps) {
+  const [values, bind] = useFields({ bank_name: '', account_name: '', account_number: '', swift_code: '' })
+  return (
+    <FormDialog
+      title="Ajouter un compte bancaire"
+      description="Vos loyers et vos ventes seront versés sur ce compte."
+      submitLabel="Ajouter"
+      pendingLabel="Ajout…"
+      onSubmit={() => api.addBankAccount({ ...values, is_primary: api.bankAccounts.length === 0 })}
+      onClose={onClose}
+    >
+      <TextField label="Banque" placeholder="Rawbank, Equity BCDC, TMB" required {...bind('bank_name')} />
+      <TextField label="Titulaire du compte" required {...bind('account_name')} />
+      <TextField label="Numéro de compte ou IBAN" required autoComplete="off" {...bind('account_number')} />
+      <TextField label="Code SWIFT (facultatif)" {...bind('swift_code')} />
+    </FormDialog>
+  )
+}
+
+function RequestForm({ api, onClose }: FormProps) {
+  const [type, setType] = useState('mandate')
+  const [values, bind] = useFields({ subject: '', message: '' })
+  return (
+    <FormDialog
+      title="Faire une demande"
+      description="Notre équipe vous répond, et vous suivez l’avancement ici."
+      submitLabel="Envoyer"
+      pendingLabel="Envoi…"
+      onSubmit={() => api.createRequest({ type, ...values })}
+      onClose={onClose}
+    >
+      <SelectField label="Type de demande" value={type} onChange={setType} options={requestTypes} />
+      <TextField label="Sujet" placeholder="Mandat de vente, villa à Kyeshero" required {...bind('subject')} />
+      <TextField label="Message" multiline required placeholder="Le bien concerné et vos disponibilités" {...bind('message')} />
+    </FormDialog>
   )
 }

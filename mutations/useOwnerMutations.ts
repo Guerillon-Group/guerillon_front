@@ -29,10 +29,14 @@ export function useOwnerMutations() {
   const [documents, setDocuments] = useState<OwnerDocument[]>([])
   const [bankAccounts, setBankAccounts] = useState<OwnerBankAccount[]>([])
   const [requests, setRequests] = useState<OwnerRequest[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   // --- Chargement des données ---
   const fetchOwnerOverview = useCallback(async () => {
+    if (!userId) return
     setLoading(true)
+    setLoadFailed(false)
     setError(null)
     try {
       const [profRes, docsRes, banksRes, reqsRes] = await Promise.allSettled([
@@ -46,6 +50,8 @@ export function useOwnerMutations() {
       if (docsRes.status === 'fulfilled') setDocuments(ownItems<OwnerDocument>(docsRes.value.data, 'owner_id', userId))
       if (banksRes.status === 'fulfilled') setBankAccounts(ownItems<OwnerBankAccount>(banksRes.value.data, 'owner_id', userId))
       if (reqsRes.status === 'fulfilled') setRequests(ownItems<OwnerRequest>(reqsRes.value.data, 'owner_id', userId))
+      setLoadFailed([profRes, docsRes, banksRes, reqsRes].some((res) => res.status === 'rejected'))
+      setLoaded(true)
     } catch (err) {
       setError(parseApiError(err))
     } finally {
@@ -168,6 +174,8 @@ export function useOwnerMutations() {
 
   return {
     loading,
+    loaded,
+    loadFailed,
     error,
     profile,
     documents,

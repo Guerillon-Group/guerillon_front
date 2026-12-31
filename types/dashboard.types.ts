@@ -6,67 +6,60 @@ export type DashboardMetric = {
   trend: 'up' | 'down' | 'neutral'
 }
 
-export type DashboardChartPoint = {
-  label: string
-  value: number
-  secondary: number
-}
-
 export type DashboardQuickStats = {
-  occupancy_rate?: string
-  conversion_rate?: string
-  avg_response_time?: string
-  active_mandates?: number
-  active_leads?: number
+  properties_published?: number
+  properties_sold?: number
   pending_documents?: number
   pending_requests?: number
-  properties_certified?: number
-  saved_searches?: number
-  active_offers?: number
-  scheduled_visits?: number
+  total_bookings?: number
+  total_purchases?: number
 }
 
 export type FinancialOverview = {
   total_earnings?: string
   rent_revenue?: string
   sales_revenue?: string
-  available_balance?: string
-  pending_payouts?: string
-  next_payout_date?: string
-  total_collected_year?: string
-  estimated_commissions?: string
-  paid_commissions_month?: string
-  pending_commissions?: string
-  preapproved_budget?: string
-  committed_deposits?: string
-  payout_guarantee?: string
+  sold_count?: number
+  rented_count?: number
 }
 
-export type PendingTask = {
+export type DashboardPerson = { name?: string; firstname?: string; lastname?: string }
+
+type DashboardProperty = { title?: string; slug?: string }
+
+export type DashboardBooking = {
   id: string
-  title: string
-  type: 'kyc' | 'bank' | 'visit' | 'legal' | 'contract'
-  priority: 'high' | 'medium' | 'low'
-  dueDate: string
+  status: string
+  check_in_date: string
+  check_out_date: string
+  total_price: string | number
+  property?: DashboardProperty | null
+  client?: DashboardPerson | null
+  owner?: DashboardPerson | null
+  created_at?: string
 }
 
-export type RecentActivity = {
+export type DashboardSale = {
   id: string
-  title: string
-  time: string
-  type: 'view' | 'offer' | 'message' | 'verification'
-  details: string
-  status?: string
+  status: string
+  offer_price: string | number
+  agreed_price?: string | number | null
+  currency?: { code?: string } | null
+  property?: DashboardProperty | null
+  buyer?: DashboardPerson | null
+  seller?: DashboardPerson | null
+  created_at?: string
 }
 
+/** Réponse de `/dashboard/summary` : les champs « client » pour l'acheteur, les autres pour le propriétaire et l'agent. */
 export type DashboardSummaryData = {
-  role: 'agent' | 'proprietaire' | 'acheteur'
+  role: 'proprietaire' | 'client'
   profile_status?: string
   metrics: DashboardMetric[]
-  // Absents de certaines réponses de l'API selon le rôle.
-  chartData?: DashboardChartPoint[]
   quickStats?: DashboardQuickStats
   financialOverview?: FinancialOverview
-  pendingTasks?: PendingTask[]
-  recentActivities?: RecentActivity[]
+  ownerBookings?: DashboardBooking[]
+  ownerSales?: DashboardSale[]
+  clientBookings?: DashboardBooking[]
+  clientPurchases?: DashboardSale[]
 }

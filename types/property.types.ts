@@ -154,6 +154,7 @@ export interface PropertyFilters {
   min_price?: number
   max_price?: number
   my_properties?: boolean
+  status?: string
   page?: number
   per_page?: number
 }

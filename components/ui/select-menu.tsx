@@ -82,7 +82,7 @@ export function SelectMenu({
           align={align}
           sideOffset={sideOffset}
           collisionPadding={16}
-          className="z-50 outline-none"
+          className="z-[1300] outline-none"
         >
           <Select.Popup className={menuPopupClass}>
             <Select.List>
