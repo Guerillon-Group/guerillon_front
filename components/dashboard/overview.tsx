@@ -176,9 +176,9 @@ export function OperationList({ operations, buyer }: { operations: Operation[]; 
               <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              {item.slug ? (
+              {item.href || item.slug ? (
                 <Link
-                  href={`/biens/${item.slug}`}
+                  href={item.href ?? `/biens/${item.slug}`}
                   className="block truncate rounded-sm text-[15px] font-semibold text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
                 >
                   {item.title}

@@ -1,33 +1,25 @@
-import Image from 'next/image'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import {
-  ArrowLeft,
-  BadgeCheck,
-  Bath,
-  BedDouble,
-  Calendar,
-  Check,
-  ChevronRight,
-  FileText,
-  Home,
-  KeyRound,
-  MapPin,
-  Maximize,
-  ShieldCheck,
-  Star,
-} from 'lucide-react'
+import { BadgeCheck, MapPin } from 'lucide-react'
 
 import { FavoriteButton } from '@/components/favorite-button'
-import { ListingCard } from '@/components/listing-card'
+import { ListingRail } from '@/components/home/listing-rail'
 import { ListingGallery } from '@/components/listing-gallery'
 import { MapCanvas } from '@/components/map/map-canvas'
+import { AmenityList } from '@/components/property/amenity-list'
+import { ClampedText, outlineClass } from '@/components/property/clamped-text'
+import { DetailTabs } from '@/components/property/detail-tabs'
+import { FactTable } from '@/components/property/fact-table'
+import { HostCard } from '@/components/property/host-card'
+import { Reviews } from '@/components/property/reviews'
+import { StayCalendar } from '@/components/property/stay-calendar'
+import { StayProvider } from '@/components/property/stay-context'
 import { PropertyReservationWidget } from '@/components/property-reservation-widget'
 import { ShareModal } from '@/components/share-modal'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
-import { apiPropertyToListing, formatPrice, getListingAsync, hasReviews, listingReference } from '@/lib/properties'
+import { money, plural } from '@/lib/dashboard'
+import { apiPropertyToListing, getListingAsync, priceParts, type Listing } from '@/lib/properties'
 import { propertyService } from '@/services/property.service'
 
 export const dynamic = 'force-dynamic'
@@ -47,355 +39,171 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
+async function loadSimilar(listing: Listing): Promise<Listing[]> {
+  try {
+    const res = await propertyService.getProperties({ city: listing.city, per_page: 9 })
+    return (res.data?.data ?? [])
+      .map(apiPropertyToListing)
+      .filter((item) => item.slug !== listing.slug && item.id !== listing.id)
+      .slice(0, 8)
+  } catch {
+    return []
+  }
+}
+
+const headingClass = 'font-display text-2xl font-semibold tracking-tight text-foreground md:text-[28px]'
+
 export default async function ListingPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const listing = await getListingAsync(slug)
   if (!listing) notFound()
 
-  let suggestions: any[] = []
-  try {
-    const similarRes = await propertyService.getProperties({ city: listing.city, per_page: 5 })
-    const raw = similarRes.data?.data || []
-    suggestions = raw
-      .map(apiPropertyToListing)
-      .filter((l) => l.slug !== listing.slug && l.id !== listing.id)
-      .slice(0, 4)
-  } catch (e) {
-    suggestions = []
-  }
-
-  const reviewed = hasReviews(listing) ? { rating: listing.rating, reviews: listing.reviews } : null
-  const constructionYear = listing.year || listing.constructionYear
-
-  // Spécifications formatées en grille (Inspiré du design Kia/Car detail)
-  const specificationsGrid = [
-    ...(constructionYear
-      ? [{ icon: Calendar, label: 'Année de construction', value: constructionYear }]
-      : []),
-    {
-      icon: FileText,
-      label: 'Référence du dossier',
-      value: listingReference(listing),
-    },
-    ...(listing.verified
-      ? [{ icon: ShieldCheck, label: 'Garantie & Titre', value: 'Titre vérifié' }]
-      : []),
-    {
-      icon: KeyRound,
-      label: 'Type de transaction',
-      value: listing.status,
-    },
-    {
-      icon: Home,
-      label: 'Type de bien',
-      value: listing.type,
-    },
-    {
-      icon: Maximize,
-      label: 'Surface habitable',
-      value: listing.surface > 0 ? `${listing.surface} m²` : 'Non spécifié',
-    },
-    {
-      icon: BedDouble,
-      label: 'Chambres',
-      value: listing.beds > 0 ? `${listing.beds} chambres` : 'Non spécifié',
-    },
-    {
-      icon: Bath,
-      label: 'Salles de bain',
-      value: listing.baths > 0 ? `${listing.baths} sdb` : 'Non spécifié',
-    },
+  const similar = await loadSimilar(listing)
+  const rental = listing.status === 'À louer'
+  const action = rental ? 'Réserver' : 'Faire une offre'
+  const amenities = [...new Set([...listing.features, ...listing.amenities])]
+  const located = listing.lat !== undefined && listing.lng !== undefined
+  const price = priceParts(listing)
+  const night = rental ? listing.pricing?.night : 0
+  const summary = [
+    listing.type,
+    listing.surface > 0 && `${listing.surface.toLocaleString('fr-FR')} m²`,
+    listing.beds > 0 && plural(listing.beds, 'chambre'),
+    listing.baths > 0 && plural(listing.baths, 'salle de bain', 'salles de bain'),
   ]
+    .filter(Boolean)
+    .join(', ')
 
-  // Équipements séparés par catégories
-  const featuresExterior = listing.features.filter((f) =>
-    ['Terrasse', 'Balcon', 'Jardin', 'Piscine', 'Vue sur mer', 'Vue sur lac'].includes(f),
-  )
-  const featuresInterior = listing.features.filter((f) =>
-    ['Climatisation', 'Meublé', 'Cuisine équipée', 'Ascenseur', 'Jacuzzi', 'Internet'].includes(f),
-  )
-  const featuresSecurity = listing.features.filter(
-    (f) => !featuresExterior.includes(f) && !featuresInterior.includes(f),
-  )
+  const tabs = [
+    { id: 'apercu', label: 'Aperçu' },
+    ...(amenities.length > 0 ? [{ id: 'equipements', label: 'Équipements' }] : []),
+    { id: 'emplacement', label: 'Emplacement' },
+    ...(rental ? [{ id: 'calendrier', label: 'Calendrier' }] : []),
+    { id: 'avis', label: 'Avis' },
+    { id: 'informations', label: 'Informations' },
+  ]
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <SiteHeader />
 
-      {/* Mini Navigation Sticky */}
-      <div className="sticky top-20 z-30 hidden border-b border-border/80 bg-background/95 backdrop-blur-md md:block">
-        <div className="mx-auto flex max-w-[1280px] items-center justify-between px-6 py-3">
-          <nav className="flex items-center gap-8 text-sm font-medium text-muted-foreground">
-            <a href="#photos" className="transition-colors hover:text-foreground">
-              Photos
-            </a>
-            <a href="#specifications" className="transition-colors hover:text-foreground">
-              Spécifications
-            </a>
-            <a href="#equipements" className="transition-colors hover:text-foreground">
-              Équipements
-            </a>
-            <a href="#emplacement" className="transition-colors hover:text-foreground">
-              Emplacement
-            </a>
-            <a href="#avis" className="transition-colors hover:text-foreground">
-              Avis ({reviewed?.reviews ?? 0})
-            </a>
-          </nav>
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <span className="text-sm font-bold text-foreground">{formatPrice(listing)}</span>
-            </div>
-            <a
-              href="#reserver"
-              className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-transform hover:opacity-90 active:scale-95"
-            >
-              {listing.status === 'À louer' ? 'Réserver la visite' : "Demander le dossier"}
-            </a>
-          </div>
-        </div>
-      </div>
-
-      <main className="mx-auto w-full max-w-[1280px] px-4 pt-6 md:px-6 md:pt-8">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Link href="/" className="hover:text-foreground transition-colors">
-            Accueil
-          </Link>
-          <ChevronRight className="size-3" />
-          <Link href="/carte" className="hover:text-foreground transition-colors">
-            Biens immobilers
-          </Link>
-          <ChevronRight className="size-3" />
-          <span className="text-foreground font-medium truncate">{listing.city}</span>
-          <ChevronRight className="size-3" />
-          <span className="text-muted-foreground truncate">{listing.title}</span>
-        </div>
-
-        {/* Header Titre & Prix */}
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-secondary px-3 py-1 text-[11px] font-bold tracking-wider text-foreground uppercase">
-                {listing.status}
-              </span>
-              <span className="rounded-full bg-secondary px-3 py-1 text-[11px] font-bold tracking-wider text-foreground uppercase">
-                {listing.type}
-              </span>
-              {listing.verified && (
-                <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-bold tracking-wider text-emerald-600 dark:text-emerald-400 uppercase">
-                  <BadgeCheck className="size-3.5" aria-hidden="true" />
-                  Titre vérifié
+      <main className="w-full pb-16 lg:pb-0">
+        <div className="mx-auto w-full max-w-[1280px] px-4 pt-6 md:px-6 md:pt-10">
+          <div className="flex items-start justify-between gap-6">
+            <div className="min-w-0">
+              <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight text-balance md:text-[34px]">
+                {listing.title}
+              </h1>
+              <p className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-base text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  {listing.district}, {listing.city}
                 </span>
-              )}
-            </div>
-
-            <h1 className="mt-2.5 font-display text-3xl leading-tight font-bold tracking-tight text-foreground md:text-4xl">
-              {listing.title}
-            </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-              {reviewed ? (
-                <>
-                  <span className="flex items-center gap-1 font-medium text-foreground">
-                    <Star className="size-4 fill-amber-400 text-amber-400" />
-                    {reviewed.rating.toFixed(1)}
+                {listing.verified && (
+                  <span className="flex items-center gap-1.5 font-medium text-primary">
+                    <BadgeCheck className="size-[18px] shrink-0 text-accent" aria-hidden="true" />
+                    Titre vérifié
                   </span>
-                  <span>·</span>
-                  <a href="#avis" className="font-semibold text-foreground underline underline-offset-4">
-                    {reviewed.reviews} avis
-                  </a>
-                </>
-              ) : (
-                <span>Aucun avis</span>
-              )}
-              <span>·</span>
-              <p className="flex items-center gap-1">
-                <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {listing.district}, {listing.city}
+                )}
               </p>
             </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end">
-            <div className="text-right">
-              <p className="font-display text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                {formatPrice(listing)}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
+              <FavoriteButton slug={listing.slug} className="size-11 border border-border shadow-none" />
               <ShareModal listing={listing} />
-              <FavoriteButton slug={listing.slug} className="border border-border" />
             </div>
           </div>
+
+          <DetailTabs tabs={tabs} action={action} />
+
+          <section id="apercu" aria-label="Photos" className="scroll-mt-40 sm:pt-6">
+            <ListingGallery images={listing.gallery} title={listing.title}>
+              <HostCard
+                listing={listing}
+                className="mt-4 w-full border border-border sm:absolute sm:bottom-5 sm:left-5 sm:mt-0 sm:w-auto sm:max-w-[330px] sm:min-w-[280px] sm:border-0"
+              />
+            </ListingGallery>
+          </section>
+
+          <StayProvider listing={listing}>
+            <div className="mt-10 grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-x-[104px]">
+              <div className="flex min-w-0 flex-col gap-12">
+                <section>
+                  <h2 className={headingClass}>Description</h2>
+                  <p className="mt-4 text-base font-medium text-foreground">{summary}</p>
+                  <ClampedText
+                    text={listing.description}
+                    clampClass="line-clamp-4"
+                    className="mt-2 max-w-[70ch] text-base leading-relaxed text-muted-foreground"
+                    buttonClass={`mt-4 ${outlineClass}`}
+                  />
+                </section>
+
+                {amenities.length > 0 && (
+                  <section id="equipements" className="scroll-mt-40">
+                    <h2 className={headingClass}>Équipements</h2>
+                    <AmenityList items={amenities} />
+                  </section>
+                )}
+
+                <section id="emplacement" className="scroll-mt-40">
+                  <h2 className={headingClass}>Emplacement</h2>
+                  <p className="mt-2 text-base text-muted-foreground">
+                    {located
+                      ? `${listing.district}, ${listing.city}. L’adresse exacte est transmise après validation de la visite.`
+                      : `${listing.district}, ${listing.city}. L’annonceur n’a pas encore placé ce bien sur la carte.`}
+                  </p>
+                  {located && (
+                    <div className="relative isolate mt-5 h-[320px] overflow-hidden rounded-2xl border border-border md:h-[420px]">
+                      <MapCanvas
+                        listings={[listing]}
+                        activeSlug={listing.slug}
+                        center={[listing.lat!, listing.lng!]}
+                        zoom={14}
+                        className="size-full"
+                      />
+                    </div>
+                  )}
+                </section>
+
+                {rental && (
+                  <section id="calendrier" className="scroll-mt-40">
+                    <h2 className={headingClass}>Calendrier</h2>
+                    <StayCalendar listing={listing} />
+                  </section>
+                )}
+              </div>
+
+              <PropertyReservationWidget listing={listing} />
+            </div>
+          </StayProvider>
+
+          <section id="avis" className="mt-16 scroll-mt-40">
+            <h2 className={headingClass}>Avis</h2>
+            <Reviews listing={listing} />
+          </section>
+
+          <section id="informations" className="mt-16 scroll-mt-40">
+            <h2 className={headingClass}>Informations</h2>
+            <FactTable listing={listing} />
+          </section>
         </div>
 
-        {/* Galerie Photos, sur toute la largeur */}
-        <section id="photos" className="mt-6 scroll-mt-40">
-          <ListingGallery images={listing.gallery} title={listing.title} />
-        </section>
-
-        {/* Layout Principal : Contenu Détaillé (Gauche) + Sidebar Réservation Sticky (Droite) */}
-        <div className="mt-10 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:gap-16 items-start">
-          <div className="flex flex-col gap-10 min-w-0">
-            {/* Section Spécifications (Style Grille de cartes blanches avec icônes) */}
-            <section id="specifications" className="scroll-mt-40">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
-                Spécifications
-              </h2>
-
-              <dl className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3">
-                {specificationsGrid.map((spec) => (
-                  <div
-                    key={spec.label}
-                    className="flex items-start gap-3.5 rounded-2xl border border-border/80 bg-card p-4 transition-all hover:border-border hover:shadow-sm"
-                  >
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground">
-                      <spec.icon className="size-5 text-primary" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <dt className="text-xs font-semibold text-muted-foreground">
-                        {spec.label}
-                      </dt>
-                      <dd className="mt-0.5 text-sm font-bold text-foreground truncate">
-                        {spec.value}
-                      </dd>
-                    </div>
-                  </div>
-                ))}
-              </dl>
-            </section>
-
-            {/* Description */}
-            <section className="border-t border-border/80 pt-8">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">À propos du logement</h2>
-              <p className="mt-4 text-base leading-relaxed text-muted-foreground/90">{listing.description}</p>
-            </section>
-
-            {/* Section Équipements ("Aperçu des équipements") */}
-            <section id="equipements" className="scroll-mt-40 border-t border-border/80 pt-8">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
-                Aperçu des équipements
-              </h2>
-
-              <div className="mt-6 flex flex-col gap-6">
-                {/* Extérieur */}
-                {featuresExterior.length > 0 && (
-                  <div className="rounded-2xl border border-border/80 bg-card p-5">
-                    <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">
-                      Extérieur & Cadre
-                    </h3>
-                    <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                      {featuresExterior.map((feat) => (
-                        <li key={feat} className="flex items-center gap-3 text-sm font-medium text-foreground">
-                          <Check className="size-4 text-primary shrink-0" />
-                          {feat}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Intérieur */}
-                {featuresInterior.length > 0 && (
-                  <div className="rounded-2xl border border-border/80 bg-card p-5">
-                    <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">
-                      Intérieur & Équipements
-                    </h3>
-                    <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                      {featuresInterior.map((feat) => (
-                        <li key={feat} className="flex items-center gap-3 text-sm font-medium text-foreground">
-                          <Check className="size-4 text-primary shrink-0" />
-                          {feat}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Sécurité & Autres */}
-                {featuresSecurity.length > 0 && (
-                  <div className="rounded-2xl border border-border/80 bg-card p-5">
-                    <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">
-                      Sécurité & Services inclus
-                    </h3>
-                    <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                      {featuresSecurity.map((feat) => (
-                        <li key={feat} className="flex items-center gap-3 text-sm font-medium text-foreground">
-                          <Check className="size-4 text-primary shrink-0" />
-                          {feat}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* Emplacement avec Carte */}
-            <section id="emplacement" className="scroll-mt-40 border-t border-border/80 pt-8">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">Où vous serez</h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {listing.district}, {listing.city} — Emplacement exact transmis après validation de visite.
-              </p>
-              <div className="relative isolate mt-5 h-[380px] overflow-hidden rounded-3xl border border-border shadow-md">
-                <MapCanvas
-                  listings={[listing]}
-                  activeSlug={listing.slug}
-                  center={
-                    listing.lat !== undefined && listing.lng !== undefined
-                      ? [listing.lat, listing.lng]
-                      : undefined
-                  }
-                  zoom={14}
-                  className="size-full"
-                />
-              </div>
-            </section>
-          </div>
-
-          {/* Sidebar Sticky de réservation / contact avec double carte (Prix & Agent) */}
-          <PropertyReservationWidget listing={listing} />
-        </div>
-
-        {/* Section Avis : uniquement les notes réellement reçues */}
-        <section id="avis" className="mt-16 scroll-mt-40 border-t border-border pt-12">
-          {reviewed ? (
-            <div className="flex flex-col items-center text-center">
-              <span className="font-display text-6xl font-extrabold tracking-tight text-foreground md:text-7xl">
-                {reviewed.rating.toFixed(1)}
-              </span>
-              <div className="mt-2 flex items-center gap-1 text-amber-400" aria-hidden="true">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className={i < Math.round(reviewed.rating) ? 'size-5 fill-amber-400' : 'size-5'} />
-                ))}
-              </div>
-              <h2 className="mt-3 font-display text-2xl font-bold text-foreground">{reviewed.reviews} avis</h2>
-            </div>
-          ) : (
-            <div className="rounded-3xl border border-dashed border-border bg-card/20 p-8 text-center">
-              <h2 className="font-display text-2xl font-bold text-foreground">Avis</h2>
-              <p className="mt-2 text-sm font-medium text-muted-foreground">Aucun avis publié pour le moment.</p>
-            </div>
-          )}
-        </section>
-
-        {/* Biens comparables */}
-        <section className="py-16 md:py-24 border-t border-border mt-16">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl leading-tight font-bold tracking-tight text-foreground md:text-3xl">
-              Biens comparables à proximité
-            </h2>
-            <Link href="/carte" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
-              Tout voir <ChevronRight className="size-4" />
-            </Link>
-          </div>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {suggestions.map((item) => (
-              <ListingCard key={item.slug} listing={item} />
-            ))}
-          </div>
-        </section>
+        {similar.length > 0 && <ListingRail plain title={`D’autres biens à ${listing.city}`} items={similar} />}
       </main>
+
+      {/* Mobile : prix et action toujours à portée, au-dessus de la barre de navigation */}
+      <div className="fixed inset-x-0 bottom-16 z-40 flex items-center justify-between gap-4 border-t border-border bg-card px-4 py-3 md:bottom-0 lg:hidden">
+        <p className="min-w-0 truncate text-base text-foreground">
+          <span className="font-semibold">{night ? money(night) : price.main}</span>
+          {night ? ' par nuit' : price.unit && ' par mois'}
+        </p>
+        <a
+          href="#reserver"
+          className="flex h-11 shrink-0 items-center rounded-xl bg-primary px-5 text-[15px] font-semibold text-primary-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+        >
+          {action}
+        </a>
+      </div>
 
       <SiteFooter />
     </div>

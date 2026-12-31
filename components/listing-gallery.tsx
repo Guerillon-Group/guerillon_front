@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Grid2x2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Images } from 'lucide-react'
 
 import { ListingPhoto } from '@/components/listing-photo'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -16,7 +16,16 @@ const layouts: Record<number, string[]> = {
   5: ['col-span-2 row-span-2', '', '', '', ''],
 }
 
-export function ListingGallery({ images, title }: { images: string[]; title: string }) {
+export function ListingGallery({
+  images,
+  title,
+  children,
+}: {
+  images: string[]
+  title: string
+  /** Posé en bas à gauche de la grande photo. */
+  children?: React.ReactNode
+}) {
   const [index, setIndex] = useState(0)
   const [open, setOpen] = useState(false)
   const total = images.length
@@ -44,15 +53,15 @@ export function ListingGallery({ images, title }: { images: string[]; title: str
         ))}
       </ul>
 
-      {/* Grand écran : mosaïque */}
-      <div className="hidden h-[420px] grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-[20px] sm:grid lg:h-[480px]">
+      {/* Grand écran : une grande photo et quatre petites */}
+      <div className="hidden h-[420px] grid-cols-4 grid-rows-2 gap-4 sm:grid lg:h-[540px]">
         {shown.map((src, i) => (
           <button
             key={src + i}
             type="button"
             onClick={() => show(i)}
             className={cn(
-              'group relative overflow-hidden bg-secondary focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+              'group relative cursor-pointer overflow-hidden rounded-lg bg-secondary outline-none first:rounded-2xl focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2',
               layouts[shown.length]?.[i],
             )}
           >
@@ -63,24 +72,21 @@ export function ListingGallery({ images, title }: { images: string[]; title: str
               preload={i === 0}
               className="transition-[filter] duration-300 group-hover:brightness-90"
             />
+            {total > 1 && i === shown.length - 1 && (
+              <span className="absolute right-4 bottom-4 flex items-center gap-2 rounded-xl bg-black/60 px-4 py-2.5 text-base font-semibold text-white backdrop-blur-sm">
+                <Images className="size-5" aria-hidden="true" />
+                {total} photos
+              </span>
+            )}
           </button>
         ))}
       </div>
 
-      {total > 1 && (
-        <button
-          type="button"
-          onClick={() => show(0)}
-          className="absolute right-5 bottom-5 hidden items-center gap-2 rounded-lg border border-foreground bg-white px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:flex"
-        >
-          <Grid2x2 className="size-4" aria-hidden="true" />
-          Voir les {total} photos
-        </button>
-      )}
+      {children}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="max-w-[calc(100%-1rem)] rounded-2xl p-4 sm:max-w-5xl"
+          className="z-[1200] max-w-[calc(100%-1rem)] rounded-2xl p-4 sm:max-w-5xl"
           onKeyDown={(event) => {
             if (total < 2) return
             if (event.key === 'ArrowLeft') go(-1)

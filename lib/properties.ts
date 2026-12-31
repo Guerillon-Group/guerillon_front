@@ -47,6 +47,18 @@ export type PropertyImage = {
   isCover?: boolean
 }
 
+export type ListingReview = {
+  id: string
+  author: string
+  avatar?: string
+  rating: number
+  comment: string
+  date: string
+}
+
+/** Tarifs de séjour fixés par le propriétaire, en dollars. */
+export type StayPricing = { night: number; cleaning: number; deposit: number; extraGuest: number }
+
 export type Listing = {
   id?: string
   reference?: string
@@ -105,6 +117,11 @@ export type Listing = {
   year?: number
   rating?: number
   reviews?: number
+  /** Présents seulement sur la fiche détaillée d'un bien. */
+  reviewList?: ListingReview[]
+  blockedDates?: string[]
+  datePrices?: Record<string, number>
+  pricing?: StayPricing
 
   publishedAt?: string
   expiresAt?: string
@@ -189,6 +206,10 @@ export function apiPropertyToListing(p: any): Listing {
   const contactName = contact?.name || [contact?.firstname, contact?.lastname].filter(Boolean).join(' ')
   const rating = Number(p.average_rating ?? p.rating)
 
+  const count = (value: unknown) => Number(value) || undefined
+  const days: any[] = Array.isArray(p.availabilities) ? p.availabilities.filter((d: any) => d?.date) : []
+  const isoDay = (value: unknown) => String(value).slice(0, 10)
+
   const typeName = extractString(p.type || p.property_type, 'Appartement')
   const cityName = extractString(p.city_rel || p.city) || 'Ville non précisée'
   const districtName = extractString(p.district || p.neighborhood) || 'Quartier non précisé'
@@ -220,7 +241,43 @@ export function apiPropertyToListing(p: any): Listing {
     verified: Boolean(p.verified ?? p.is_verified),
     constructionYear: Number(p.construction_year) || undefined,
     rating: rating > 0 ? rating : undefined,
-    reviews: p.reviews_count ?? p.reviews ?? 0,
+    reviews: Number(p.reviews_count ?? (Array.isArray(p.reviews) ? p.reviews.length : p.reviews)) || 0,
+    reviewList: Array.isArray(p.reviews)
+      ? p.reviews
+          .map((review: any) => ({
+            id: String(review.id),
+            author:
+              review.reviewer?.name ||
+              [review.reviewer?.firstname, review.reviewer?.lastname].filter(Boolean).join(' ') ||
+              'Voyageur',
+            avatar: review.reviewer?.avatar ? resolveImageUrl(review.reviewer.avatar) : undefined,
+            rating: Number(review.rating) || 0,
+            comment: extractString(review.comment),
+            date: review.created_at || '',
+          }))
+          .sort((a: ListingReview, b: ListingReview) => b.date.localeCompare(a.date))
+      : undefined,
+    blockedDates: days.filter((d) => d.status === 'blocked' || d.status === 'booked').map((d) => isoDay(d.date)),
+    datePrices: Object.fromEntries(
+      days.filter((d) => Number(d.custom_price) > 0).map((d) => [isoDay(d.date), Number(d.custom_price)]),
+    ),
+    pricing: p.pricing
+      ? {
+          night: Number(p.pricing.base_price_per_night) || 0,
+          cleaning: Number(p.pricing.cleaning_fee) || 0,
+          deposit: Number(p.pricing.security_deposit) || 0,
+          extraGuest: Number(p.pricing.extra_guest_fee) || 0,
+        }
+      : undefined,
+    condition: extractString(p.condition) || undefined,
+    landArea: count(p.land_area),
+    livingRooms: count(p.living_rooms),
+    kitchens: count(p.kitchens),
+    balconies: count(p.balconies),
+    garages: count(p.garages),
+    parking: count(p.parking),
+    floors: count(p.floors),
+    floorNumber: count(p.floor_number),
     description: extractString(p.description, 'Spacieuse propriété disponible sur MBIYO Real Estate.'),
     features: p.features?.map((f: any) => extractString(f, f)) || [],
     amenities: p.amenities?.map((a: any) => extractString(a, a)) || [],

@@ -5,28 +5,27 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  BadgeCheck,
-  Bath,
-  BedDouble,
   Bookmark,
-  BookmarkCheck,
   ChevronLeft,
   ChevronRight,
   Grid2X2,
-  Heart,
   LayoutList,
   Map as MapIcon,
-  Maximize,
+  MapPin,
   RotateCw,
-  Star,
-  Wifi,
   X,
 } from 'lucide-react'
 
+import { FavoriteButton } from '@/components/favorite-button'
 import { AdvancedFilters } from '@/components/filters/advanced-filters'
+import { QuickFilters } from '@/components/filters/quick-filters'
+import { ListingCard } from '@/components/listing-card'
+import { ListingPhoto } from '@/components/listing-photo'
 import { MapCanvas } from '@/components/map/map-canvas'
 import { ShareModal } from '@/components/share-modal'
+import { RatingBadge, ratingWord } from '@/components/property/reviews'
 import { Button } from '@/components/ui/button'
+import { SelectMenu } from '@/components/ui/select-menu'
 import {
   applyFilters,
   defaultFilters,
@@ -35,13 +34,22 @@ import {
   type Filters,
   type Transaction,
 } from '@/lib/filters'
-import { apiPropertyToListing, formatPrice, hasReviews, propertyTypesList, type Listing } from '@/lib/properties'
+import { apiPropertyToListing, formatPrice, hasReviews, priceParts, propertyTypesList, type Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 import { searchId, useSavedHydration, useSavedStore, type SavedSearch } from '@/stores/useSavedStore'
 import { propertyService } from '@/services/property.service'
 
 const types = ['Tout', 'Appartement', 'Villa', 'Maison', 'Terrain', 'Bureau'] as const
 const ITEMS_PER_PAGE = 6
+
+type SortMode = 'date' | 'price' | 'price-desc' | 'rating'
+
+const sortOptions: { value: SortMode; label: string }[] = [
+  { value: 'date', label: 'Plus récents' },
+  { value: 'price', label: 'Prix croissant' },
+  { value: 'price-desc', label: 'Prix décroissant' },
+  { value: 'rating', label: 'Mieux notés' },
+]
 
 export function MapExplorer() {
   const searchParams = useSearchParams()
@@ -60,11 +68,12 @@ export function MapExplorer() {
   const [filters, setFilters] = useState<Filters>(() => defaultFilters(initialTransaction))
   const [active, setActive] = useState<string | null>(null)
   const [showMapMobile, setShowMapMobile] = useState(false)
-  const [sortMode, setSortMode] = useState<'date' | 'price'>('date')
+  const [mapOpen, setMapOpen] = useState(true)
+  const [sortMode, setSortMode] = useState<SortMode>('date')
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
   const [page, setPage] = useState(1)
   const router = useRouter()
-  const { favorites, searches, toggleFavorite, addSearch, removeSearch } = useSavedStore()
+  const { searches, addSearch, removeSearch } = useSavedStore()
   useSavedHydration()
 
   useEffect(() => {
@@ -131,9 +140,9 @@ export function MapExplorer() {
   const filtered = useMemo(() => {
     let result = applyFilters(searched, filters)
 
-    if (sortMode === 'price') {
-      result = [...result].sort((a, b) => a.price - b.price)
-    }
+    if (sortMode === 'price') result = [...result].sort((a, b) => a.price - b.price)
+    if (sortMode === 'price-desc') result = [...result].sort((a, b) => b.price - a.price)
+    if (sortMode === 'rating') result = [...result].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
 
     return result
   }, [searched, filters, sortMode])
@@ -299,40 +308,48 @@ export function MapExplorer() {
           className={cn(
             'flex flex-1 flex-col overflow-y-auto border-r border-border bg-background transition-all duration-300',
             showMapMobile ? 'hidden lg:flex' : 'flex',
-            'w-full lg:w-[54%] xl:w-[58%]',
+            'w-full',
+            mapOpen ? 'lg:w-[54%] xl:w-[58%]' : 'border-r-0',
           )}
-          aria-label="Liste des hébergements et biens"
+          aria-label="Liste des biens"
         >
-          {/* Header Summary & Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 px-4 py-4 md:px-6">
-            <div>
-              <h1 className="font-display text-xl font-bold tracking-tight text-foreground md:text-2xl">
-                {heading}
-              </h1>
-              <p className="mt-0.5 text-xs text-muted-foreground md:text-sm">
-                Réservez votre séjour ou trouvez votre prochain bien d&apos;exception.
-              </p>
+          <div className={cn('flex flex-1 flex-col', !mapOpen && 'lg:mx-auto lg:grid lg:w-full lg:max-w-[1280px] lg:flex-none lg:grid-cols-[296px_minmax(0,1fr)] lg:items-start lg:pl-6')}>
+          {!mapOpen && (
+            <div className="hidden pt-6 pb-10 lg:block">
+              <div className="relative isolate h-44 overflow-hidden rounded-2xl border border-border">
+                <MapCanvas listings={filtered} fitOnChange interactive={false} className="size-full" />
+                <div className="absolute inset-0 z-[500] flex items-center justify-center bg-card/50">
+                  <Button type="button" className="h-11 gap-2 rounded-xl px-5 text-[15px] font-semibold" onClick={() => setMapOpen(true)}>
+                    <MapIcon className="size-4" aria-hidden="true" />
+                    Voir sur la carte
+                  </Button>
+                </div>
+              </div>
+              <QuickFilters
+                pool={searched}
+                value={filters}
+                onChange={(next) => {
+                  setFilters(next)
+                  setPage(1)
+                }}
+              />
             </div>
-
+          )}
+          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-6 pb-4 md:px-6">
+            <h1 className="font-display text-2xl leading-tight font-semibold tracking-tight text-foreground md:text-[28px]">
+              {heading}
+            </h1>
             <div className="flex items-center gap-2">
               {activeListing && <ShareModal listing={activeListing} />}
               <Button
-                variant={savedSearch ? 'default' : 'outline'}
-                size="sm"
+                variant="outline"
                 onClick={toggleSearch}
-                className="rounded-full border-border text-xs gap-1.5"
+                aria-pressed={savedSearch}
+                className="h-11 gap-2 rounded-xl bg-card px-4 text-[15px] font-semibold text-primary"
               >
-                {savedSearch ? (
-                  <>
-                    <BookmarkCheck className="size-3.5 fill-current" />
-                    Enregistrée
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="size-3.5" />
-                    Sauvegarder
-                  </>
-                )}
+                <Bookmark className={cn('size-4', savedSearch && 'fill-accent text-accent')} aria-hidden="true" />
+                {savedSearch ? 'Recherche enregistrée' : 'Enregistrer la recherche'}
               </Button>
             </div>
           </div>
@@ -357,60 +374,32 @@ export function MapExplorer() {
             </ul>
           )}
 
-          {/* Sub Header: Sort Options & View Layout Switcher */}
-          <div className="flex items-center justify-between border-b border-border/60 bg-card/40 px-4 py-2.5 text-xs text-muted-foreground md:px-6">
+          <div className="flex items-center justify-between gap-3 px-4 pb-4 md:px-6">
+            <SelectMenu
+              label="Trier"
+              value={sortMode}
+              onChange={(value) => setSortMode(value as SortMode)}
+              options={sortOptions}
+              className="h-11 min-w-52 rounded-xl border border-input bg-card px-4 text-[15px] font-medium text-foreground"
+            />
             <div className="flex items-center gap-2">
-              <span className="font-medium text-foreground">Trier par :</span>
-              <button
+              <Button
                 type="button"
-                onClick={() => setSortMode('date')}
-                className={cn(
-                  'rounded-full px-3 py-1 font-semibold transition-colors',
-                  sortMode === 'date'
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
+                variant="outline"
+                onClick={() => setMapOpen((open) => !open)}
+                className="hidden h-11 gap-2 rounded-xl bg-card px-4 text-[15px] font-semibold text-primary lg:inline-flex"
               >
-                Date
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortMode('price')}
-                className={cn(
-                  'rounded-full px-3 py-1 font-semibold transition-colors',
-                  sortMode === 'price'
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                Prix
-              </button>
-            </div>
-
-            {/* View Mode Toggle (Horizontal List vs 2-Column Grid) */}
-            <div className="hidden sm:flex items-center gap-1 rounded-lg bg-secondary p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                title="Affichage en liste"
-                className={cn(
-                  'rounded-md p-1.5 transition-colors',
-                  viewMode === 'list' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <LayoutList className="size-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                title="Affichage en grille"
-                className={cn(
-                  'rounded-md p-1.5 transition-colors',
-                  viewMode === 'grid' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Grid2X2 className="size-4" />
-              </button>
+                <MapIcon className="size-4" aria-hidden="true" />
+                {mapOpen ? 'Masquer la carte' : 'Afficher la carte'}
+              </Button>
+              <div role="group" aria-label="Affichage" className="hidden rounded-full border border-input bg-card p-0.5 sm:flex">
+                <ViewButton label="Afficher en liste" active={viewMode === 'list'} onClick={() => setViewMode('list')}>
+                  <LayoutList className="size-5" aria-hidden="true" />
+                </ViewButton>
+                <ViewButton label="Afficher en grille" active={viewMode === 'grid'} onClick={() => setViewMode('grid')}>
+                  <Grid2X2 className="size-5" aria-hidden="true" />
+                </ViewButton>
+              </div>
             </div>
           </div>
 
@@ -430,28 +419,38 @@ export function MapExplorer() {
                 </Button>
               </div>
             ) : status === 'loading' ? (
-              <div className="flex h-64 items-center justify-center">
-                <p className="animate-pulse text-sm text-muted-foreground">Chargement des biens...</p>
+              <div className="flex flex-col gap-4" aria-busy="true">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="skeleton h-56 rounded-2xl" />
+                ))}
               </div>
             ) : paginatedListings.length > 0 ? (
               <div
                 className={cn(
                   viewMode === 'grid'
-                    ? 'grid grid-cols-1 gap-4 sm:grid-cols-2'
+                    ? cn('grid grid-cols-1 gap-4 sm:grid-cols-2', !mapOpen && 'xl:grid-cols-3')
                     : 'flex flex-col gap-4',
                 )}
               >
-                {paginatedListings.map((listing) => (
-                  <HorizontalPropertyCard
-                    key={listing.slug}
-                    listing={listing}
-                    isActive={active === listing.slug}
-                    isFavorite={favorites.includes(listing.slug)}
-                    onToggleFavorite={() => toggleFavorite(listing.slug)}
-                    onMouseEnter={() => setActive(listing.slug)}
-                    onFocus={() => setActive(listing.slug)}
-                  />
-                ))}
+                {paginatedListings.map((listing) =>
+                  viewMode === 'grid' ? (
+                    <div
+                      key={listing.slug}
+                      onMouseEnter={() => setActive(listing.slug)}
+                      onFocus={() => setActive(listing.slug)}
+                      className={cn('rounded-2xl', mapOpen && active === listing.slug && 'ring-2 ring-primary')}
+                    >
+                      <ListingCard listing={listing} />
+                    </div>
+                  ) : (
+                    <ResultRow
+                      key={listing.slug}
+                      listing={listing}
+                      active={mapOpen && active === listing.slug}
+                      onActivate={() => setActive(listing.slug)}
+                    />
+                  ),
+                )}
               </div>
             ) : properties.length === 0 ? (
               <p className="my-8 rounded-2xl bg-secondary px-6 py-14 text-center text-sm text-foreground">
@@ -521,13 +520,16 @@ export function MapExplorer() {
               </div>
             </div>
           )}
+          </div>
+          </div>
         </aside>
 
         {/* RIGHT COLUMN: Interactive Full-Height Map */}
         <main
           className={cn(
             'relative isolate h-full flex-1 bg-secondary/30 transition-all duration-300',
-            showMapMobile ? 'block' : 'hidden lg:block',
+            showMapMobile ? 'block' : 'hidden',
+            mapOpen ? 'lg:block' : 'lg:hidden',
           )}
         >
           <MapCanvas
@@ -550,7 +552,7 @@ export function MapExplorer() {
         <div className={cn('fixed bottom-24 left-1/2 z-40 -translate-x-1/2 md:bottom-6 lg:hidden', status === 'error' && 'hidden')}>
           <Button
             onClick={() => setShowMapMobile((v) => !v)}
-            className="rounded-full bg-foreground px-6 py-3 text-xs font-bold text-background shadow-2xl transition-transform hover:scale-105 active:scale-95"
+            className="h-11 gap-2 rounded-full px-5 text-[15px] font-semibold shadow-[0_10px_30px_rgba(22,56,30,0.35)]"
           >
             {showMapMobile ? (
               <LayoutList className="size-4" aria-hidden="true" />
@@ -565,9 +567,31 @@ export function MapExplorer() {
   )
 }
 
-/** Vrai seulement si l'annonce déclare elle-même un accès Internet. */
-function hasInternet(listing: Listing) {
-  return [...listing.features, ...listing.amenities].some((item) => /internet|wi-?fi/i.test(item))
+function ViewButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string
+  active: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'flex size-10 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
+        active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  )
 }
 
 function safeText(val: any, fallback: string = ''): string {
@@ -579,138 +603,87 @@ function safeText(val: any, fallback: string = ''): string {
   return fallback
 }
 
-/**
- * Horizontal Property Card styled exactly like modern Airbnb/Booking listings (Reference design)
- */
-function HorizontalPropertyCard({
-  listing,
-  isActive,
-  isFavorite,
-  onToggleFavorite,
-  onMouseEnter,
-  onFocus,
-}: {
-  listing: Listing
-  isActive: boolean
-  isFavorite: boolean
-  onToggleFavorite: () => void
-  onMouseEnter: () => void
-  onFocus: () => void
-}) {
+/** Ligne de résultat : photo carrée, l'essentiel au centre, note et prix à droite. */
+function ResultRow({ listing, active, onActivate }: { listing: Listing; active: boolean; onActivate: () => void }) {
+  const price = priceParts(listing)
+  const facts = [
+    listing.beds > 0 && `${listing.beds} ch.`,
+    listing.baths > 0 && `${listing.baths} sdb`,
+    listing.surface > 0 && `${listing.surface.toLocaleString('fr-FR')} m²`,
+  ].filter(Boolean)
+  const extras = [...new Set([...listing.features, ...listing.amenities])].slice(0, 3)
+
   return (
     <article
-      onMouseEnter={onMouseEnter}
-      onFocus={onFocus}
+      onMouseEnter={onActivate}
+      onFocus={onActivate}
       className={cn(
-        'group relative flex flex-col sm:flex-row gap-4 rounded-2xl border bg-card p-3.5 transition-all duration-300 hover:shadow-lg',
-        isActive ? 'border-primary ring-2 ring-primary/20 shadow-md' : 'border-border/80 hover:border-border',
+        'group relative grid gap-4 rounded-2xl border bg-card p-3 transition-shadow duration-200 hover:shadow-[0_10px_30px_rgba(22,56,30,0.12)] sm:grid-cols-[220px_minmax(0,1fr)]',
+        active ? 'border-primary ring-1 ring-primary' : 'border-border',
       )}
     >
-      {/* Property Image Container */}
-      <div className="relative aspect-[4/3] w-full sm:w-56 shrink-0 overflow-hidden rounded-xl bg-muted">
-        <Image
-          src={listing.image || '/placeholder.svg'}
-          alt={listing.title}
-          fill
-          sizes="(max-width: 640px) 100vw, 240px"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
-        />
-
-        {/* Badges on top-left */}
-        <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1">
-          <span className="rounded-full bg-background/90 px-2.5 py-0.5 text-[11px] font-bold text-foreground backdrop-blur-xs shadow-xs">
-            {listing.status}
+      <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-secondary sm:aspect-auto sm:h-[212px]">
+        <ListingPhoto src={listing.image} alt="" sizes="(max-width: 640px) 100vw, 220px" />
+        {listing.verified && (
+          <span className="absolute top-0 left-0 rounded-br-xl bg-primary px-3 py-1.5 text-[13px] font-semibold text-primary-foreground">
+            Titre vérifié
           </span>
-          {listing.verified && (
-            <span className="flex items-center gap-1 rounded-full bg-[#16381e] px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs">
-              <BadgeCheck className="size-3 text-[#c5a059]" />
-              Vérifié
-            </span>
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-col px-1 pb-1 sm:py-1 sm:pr-2 sm:pl-0">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="line-clamp-2 text-xl leading-snug font-semibold text-foreground">
+              <Link
+                href={`/biens/${listing.slug}`}
+                className="outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
+              >
+                {listing.title}
+              </Link>
+            </h2>
+            <p className="mt-1 flex items-center gap-1.5 text-[15px] text-muted-foreground">
+              <MapPin className="size-4 shrink-0 text-primary" strokeWidth={1.75} aria-hidden="true" />
+              <span className="truncate">
+                {listing.district}, {listing.city}
+              </span>
+            </p>
+          </div>
+          {hasReviews(listing) && (
+            <div className="flex shrink-0 items-center gap-2 text-right">
+              <span className="hidden text-[13px] leading-4 text-muted-foreground xl:block">
+                <span className="block font-semibold text-primary">{ratingWord(listing.rating)}</span>
+                {listing.reviews} avis
+              </span>
+              <RatingBadge rating={listing.rating} />
+            </div>
           )}
         </div>
 
-        {/* Favorite Heart Button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggleFavorite()
-          }}
-          aria-label={isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-          className="absolute top-2.5 right-2.5 z-10 flex size-8 items-center justify-center rounded-full bg-background/80 text-foreground backdrop-blur-xs transition-transform hover:scale-110 active:scale-95 shadow-xs"
-        >
-          <Heart className={cn('size-4 transition-colors', isFavorite ? 'fill-accent text-accent' : 'text-foreground')} />
-        </button>
-      </div>
-
-      {/* Details Container */}
-      <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-        <div>
-          {/* Top Row: Subtitle & Rating */}
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="truncate font-medium">
-              {safeText(listing.type, 'Appartement')} à {safeText(listing.district, 'Centre-Ville')}, {safeText(listing.city, 'Goma')}
-            </span>
-            {hasReviews(listing) && (
-              <div className="flex items-center gap-1 shrink-0 font-semibold text-foreground">
-                <Star className="size-3.5 fill-amber-400 text-amber-400" />
-                <span>{listing.rating.toFixed(1)}</span>
-                <span className="text-muted-foreground">({listing.reviews})</span>
-              </div>
-            )}
-          </div>
-
-          {/* Title */}
-          <h3 className="mt-1 font-display text-base font-semibold text-foreground line-clamp-1 group-hover:text-primary transition-colors">
-            {safeText(listing.title, 'Bien Immobilier')}
-          </h3>
-
-          {/* Features Specs Bar */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {listing.beds > 0 && (
-              <span className="flex items-center gap-1">
-                <BedDouble className="size-3.5 text-foreground/70" />
-                {listing.beds} chambre{listing.beds > 1 ? 's' : ''}
-              </span>
-            )}
-            {listing.baths > 0 && (
-              <span className="flex items-center gap-1">
-                <Bath className="size-3.5 text-foreground/70" />
-                {listing.baths} sdb
-              </span>
-            )}
-            <span className="flex items-center gap-1">
-              <Maximize className="size-3.5 text-foreground/70" />
-              {listing.surface} m²
-            </span>
-            {hasInternet(listing) && (
-              <span className="flex items-center gap-1 font-medium text-foreground">
-                <Wifi className="size-3.5" aria-hidden="true" />
-                Internet
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom Row: Price & Action */}
-        <div className="mt-4 flex items-end justify-between gap-2 border-t border-border/40 pt-2.5">
-          <div>
-            <span className="text-[11px] font-medium text-muted-foreground">Prix total</span>
-            <p className="font-display text-lg font-bold tracking-tight text-foreground">
-              {formatPrice(listing)}
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-4">
+          <div className="min-w-0">
+            <p className="text-[15px] text-foreground">
+              <span className="font-semibold">{listing.type}</span>
+              {facts.length > 0 && <span className="text-muted-foreground">, {facts.join(', ')}</span>}
             </p>
+            {extras.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {extras.map((name) => (
+                  <li key={name} className="rounded-full border border-border px-3 py-1 text-[13px] text-foreground">
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-
-          <Button
-            size="sm"
-            nativeButton={false}
-            render={<Link href={`/biens/${listing.slug}`} />}
-            className="rounded-full px-4 text-xs font-semibold"
-          >
-            Découvrir
-          </Button>
+          <p className="ml-auto text-right text-lg font-semibold whitespace-nowrap text-foreground">
+            {price.main}
+            <span className="block text-sm font-normal text-muted-foreground">{price.unit ? 'par mois' : listing.status}</span>
+          </p>
         </div>
       </div>
+
+      <FavoriteButton slug={listing.slug} className="absolute top-5 right-5 z-10 sm:right-auto sm:left-[184px]" />
     </article>
   )
 }

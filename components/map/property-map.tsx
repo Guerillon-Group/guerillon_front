@@ -104,7 +104,7 @@ export default function PropertyMap({
       zoom,
       zoomControl: false,
       dragging: interactive,
-      scrollWheelZoom: true,
+      scrollWheelZoom: interactive,
       doubleClickZoom: interactive,
       touchZoom: interactive,
       keyboard: interactive,
@@ -288,6 +288,8 @@ export default function PropertyMap({
     <div className="relative size-full overflow-hidden">
       <div ref={containerRef} className={className} role="application" aria-label="Carte des biens OpenStreetMap" />
 
+      {interactive && (
+        <>
       {/* Barre de Recherche OpenStreetMap Nominatim (Top Left/Center) */}
       <div className="absolute top-4 left-4 right-4 sm:right-auto z-[400] max-w-sm">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
@@ -395,6 +397,8 @@ export default function PropertyMap({
           <Locate className="size-4" />
         </button>
       </div>
+        </>
+      )}
     </div>
   )
 }

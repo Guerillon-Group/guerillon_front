@@ -1,21 +1,35 @@
 'use client'
 
-import { useState } from 'react'
-import Image from 'next/image'
-import { ArrowRight, CheckCircle2, AlertCircle, Mail, Phone, ShieldCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check, ChevronLeft, X } from 'lucide-react'
 
 import { ForgotPasswordForm, RegisterForm } from '@/components/auth/account-forms'
 import { GoogleLoginButton, googleClientId } from '@/components/auth/google-login-button'
+import { apiMessage, TextField } from '@/components/dashboard/dashboard-ui'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { useAuthMutations } from '@/mutations/useAuthMutations'
 import { useAuthStore } from '@/stores/useAuthStore'
+
+type Step = 'input' | 'otp' | 'register' | 'forgot' | 'success'
+
+const CODE_LENGTH = 6
+const RESEND_DELAY = 60
+
+const titles: Record<Step, string> = {
+  input: 'Se connecter ou s’inscrire',
+  otp: 'Vérifier votre adresse',
+  register: 'Créer un compte',
+  forgot: 'Mot de passe oublié',
+  success: 'Connexion réussie',
+}
+
+const submitClass = 'h-12 w-full rounded-xl text-base font-semibold'
+const linkClass =
+  'min-h-11 cursor-pointer rounded-lg text-[15px] font-semibold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-default disabled:font-normal disabled:text-muted-foreground disabled:no-underline'
+const iconButtonClass =
+  'flex size-11 cursor-pointer items-center justify-center rounded-xl text-foreground outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/30'
 
 export type AuthModalProps = {
   open: boolean
@@ -23,26 +37,30 @@ export type AuthModalProps = {
 }
 
 export function AuthModal({ open, onOpenChange }: AuthModalProps) {
-  const [method, setMethod] = useState<'email' | 'phone'>('email')
+  const [step, setStep] = useState<Step>('input')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
-  const [countryCode, setCountryCode] = useState('+243')
-  const [step, setStep] = useState<'input' | 'otp' | 'register' | 'forgot' | 'success'>('input')
+  const [usePassword, setUsePassword] = useState(false)
+  const [code, setCode] = useState('')
+  const [wait, setWait] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
-  const [otpCode, setOtpCode] = useState(['', '', '', '', '', ''])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const {
-    loading,
-    error,
-    loginMutation,
-    verifyOtpMutation,
-    resendOtpMutation,
-    googleLoginMutation,
-  } = useAuthMutations()
-
+  const { loading, loginMutation, verifyOtpMutation, resendOtpMutation, googleLoginMutation } = useAuthMutations()
   const user = useAuthStore((state) => state.user)
+
+  useEffect(() => {
+    if (wait === 0) return
+    const timer = setTimeout(() => setWait(wait - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [wait])
+
+  const goTo = (next: Step) => {
+    setErrorMessage(null)
+    setNotice(null)
+    setStep(next)
+  }
+  const back = () => goTo('input')
 
   const finish = () => {
     setStep('success')
@@ -62,107 +80,78 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
     }
   }
 
-  // Soumission du formulaire Email / Téléphone
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const sendCode = async () => {
     setErrorMessage(null)
-
     try {
-      if (method === 'email') {
-        const fullEmail = email.trim()
-        if (password) {
-          // Connexion directe par mot de passe
-          await loginMutation({ email: fullEmail, password })
-          setStep('success')
-          setTimeout(() => {
-            onOpenChange(false)
-            setStep('input')
-          }, 1500)
-        } else {
-          // Demande de code OTP par email
-          await resendOtpMutation({ email: fullEmail })
-          setStep('otp')
-        }
-      } else {
-        // Le contrat API actuel n'expose qu'un OTP e-mail (`email` est obligatoire).
-        // Ne pas envoyer un numéro de téléphone dans ce champ : cela créait une
-        // fausse tentative de connexion et une erreur de validation côté serveur.
-        setErrorMessage('La connexion par SMS n’est pas encore disponible. Utilisez votre adresse e-mail.')
-      }
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Une erreur est survenue lors de la connexion.')
+      await resendOtpMutation({ email: email.trim() })
+      setCode('')
+      setWait(RESEND_DELAY)
+      setStep('otp')
+    } catch (err) {
+      setErrorMessage(apiMessage(err, 'Le code n’a pas pu être envoyé. Réessayez.'))
     }
   }
 
-  // Vérification du code OTP
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!usePassword) return sendCode()
     setErrorMessage(null)
-    const code = otpCode.join('')
-
-    if (code.length < 6) {
-      setErrorMessage('Veuillez saisir le code complet à 6 chiffres.')
-      return
-    }
-
     try {
-      const targetEmail = method === 'email' ? email : `${countryCode}${phone}`
-      await verifyOtpMutation({ email: targetEmail, code })
-      setStep('success')
-      setTimeout(() => {
-        onOpenChange(false)
-        setStep('input')
-      }, 1500)
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Code OTP invalide ou expiré.')
+      await loginMutation({ email: email.trim(), password })
+      finish()
+    } catch (err) {
+      setErrorMessage(apiMessage(err, 'La connexion a échoué. Vérifiez votre adresse et votre mot de passe.'))
+    }
+  }
+
+  const handleVerifyOtp = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setErrorMessage(null)
+    try {
+      await verifyOtpMutation({ email: email.trim(), code })
+      finish()
+    } catch (err) {
+      setCode('')
+      setErrorMessage(apiMessage(err, 'Ce code n’est pas valable ou a expiré.'))
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[440px] overflow-hidden rounded-3xl border-border/80 bg-white p-0 shadow-2xl">
-        {/* Header Visual avec Bannière MBIYO */}
-        <div className="bg-[#16381e] p-6 text-white relative overflow-hidden">
-          <div className="absolute top-0 right-0 size-48 rounded-full bg-[#c5a059]/10 blur-2xl pointer-events-none" />
-
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-white p-1 shadow-sm">
-              <Image
-                src="/logo-mbiyo.svg"
-                alt="Logo Mbiyo"
-                width={36}
-                height={36}
-                className="size-full object-contain"
-              />
-            </div>
-            <div>
-              <DialogTitle className="text-xl font-extrabold tracking-tight text-white">
-                MBIYO REAL-ESTATE
-              </DialogTitle>
-              <DialogDescription className="text-xs text-emerald-100/80">
-                Espace sécurisé pour Acheteurs, Agents & Propriétaires
-              </DialogDescription>
-            </div>
-          </div>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-3xl bg-card p-0 shadow-[0_32px_96px_rgba(22,56,30,0.35)] sm:max-w-[480px]"
+      >
+        <div className="grid h-16 shrink-0 grid-cols-[2.75rem_1fr_2.75rem] items-center border-b border-border px-3">
+          {step === 'input' || step === 'success' ? (
+            <span />
+          ) : (
+            <button type="button" aria-label="Retour" onClick={back} className={iconButtonClass}>
+              <ChevronLeft className="size-5" aria-hidden="true" />
+            </button>
+          )}
+          <DialogTitle className="text-center text-base font-semibold text-foreground">{titles[step]}</DialogTitle>
+          <DialogClose aria-label="Fermer" className={iconButtonClass}>
+            <X className="size-5" aria-hidden="true" />
+          </DialogClose>
         </div>
 
-        <div className="p-6">
-          {/* Message d'erreur s'il y en a un */}
-          {(step === 'input' || step === 'otp') && (errorMessage || error?.message) && (
-            <div className="mb-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs font-medium text-red-600 border border-red-200">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{errorMessage || error?.message}</span>
-            </div>
+        <div className="min-h-0 overflow-y-auto px-5 py-7 sm:px-10 sm:py-8">
+          {(step === 'input' || step === 'otp') && errorMessage && (
+            <p role="alert" className="mb-5 rounded-xl bg-destructive/5 px-4 py-3 text-[15px] text-destructive">
+              {errorMessage}
+            </p>
           )}
 
-          {step === 'register' && <RegisterForm onSuccess={finish} onBack={() => setStep('input')} />}
+          {step === 'register' && <RegisterForm onSuccess={finish} onBack={back} />}
 
           {step === 'forgot' && (
             <ForgotPasswordForm
               initialEmail={email}
-              onBack={() => setStep('input')}
+              onBack={back}
               onDone={() => {
                 setPassword('')
+                setUsePassword(true)
                 setErrorMessage(null)
                 setNotice('Mot de passe modifié. Vous pouvez vous connecter.')
                 setStep('input')
@@ -170,221 +159,146 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
             />
           )}
 
-          {step === 'input' && notice && (
-            <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-700">
-              {notice}
-            </p>
-          )}
-
           {step === 'input' && (
-            <div className="flex flex-col gap-5">
-              {googleClientId && (
-                <>
-                  <GoogleLoginButton disabled={loading} onToken={handleGoogleToken} onError={setErrorMessage} />
-
-                  <div className="relative flex items-center justify-center">
-                    <span className="w-full border-t border-border/80" />
-                    <span className="absolute bg-white px-3 text-xs font-medium text-muted-foreground">
-                      ou avec votre adresse e-mail
-                    </span>
-                  </div>
-                </>
+            <>
+              <p className="text-center font-display text-2xl font-semibold tracking-tight text-foreground">Bienvenue chez MBIYO</p>
+              <DialogDescription className="mt-1.5 text-center text-[15px] text-muted-foreground">
+                {usePassword ? 'Connectez-vous avec votre mot de passe.' : 'Recevez un code par e-mail, sans mot de passe.'}
+              </DialogDescription>
+              {notice && (
+                <p role="status" className="mt-5 rounded-xl bg-secondary px-4 py-3 text-[15px] text-primary">
+                  {notice}
+                </p>
               )}
 
-              {/* Sélecteur de méthode (Email / Téléphone) */}
-              <div className="flex rounded-xl bg-secondary/80 p-1">
-                <button
-                  type="button"
-                  onClick={() => setMethod('email')}
-                  className={cn(
-                    'flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-all',
-                    method === 'email'
-                      ? 'bg-white text-[#16381e] shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <Mail className="size-3.5" />
-                  Adresse E-mail
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMethod('phone')}
-                  className={cn(
-                    'flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-all',
-                    method === 'phone'
-                      ? 'bg-white text-[#16381e] shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <Phone className="size-3.5" />
-                  Téléphone SMS
-                </button>
-              </div>
-
-              {/* Formulaire de saisie */}
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                {method === 'email' ? (
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-foreground">
-                        Adresse e-mail
-                      </label>
-                      <div className="relative">
-                        <Mail className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                        <input
-                          type="email"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="exemple@mbiyo.com"
-                          className="w-full rounded-2xl border border-border/80 bg-white py-2.5 pl-10 pr-4 text-sm font-medium text-foreground outline-none transition-all focus:border-[#16381e] focus:ring-2 focus:ring-[#16381e]/15"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-foreground">
-                        Mot de passe <span className="text-muted-foreground font-normal">(Optionnel si OTP)</span>
-                      </label>
-                      <input
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full rounded-2xl border border-border/80 bg-white py-2.5 px-4 text-sm font-medium text-foreground outline-none transition-all focus:border-[#16381e] focus:ring-2 focus:ring-[#16381e]/15"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-foreground">
-                      Numéro de téléphone
-                    </label>
-                    <div className="flex gap-2">
-                      <select
-                        value={countryCode}
-                        onChange={(e) => setCountryCode(e.target.value)}
-                        className="rounded-2xl border border-border/80 bg-white px-2 py-2.5 text-xs font-bold text-[#16381e] outline-none"
-                      >
-                        <option value="+243">RDC +243</option>
-                        <option value="+257">Burundi +257</option>
-                        <option value="+250">Rwanda +250</option>
-                        <option value="+33">France +33</option>
-                        <option value="+1">USA/Can +1</option>
-                      </select>
-                      <div className="relative flex-1">
-                        <Phone className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                        <input
-                          type="tel"
-                          required
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="81 234 56 78"
-                          className="w-full rounded-2xl border border-border/80 bg-white py-2.5 pl-10 pr-4 text-sm font-medium text-foreground outline-none transition-all focus:border-[#16381e] focus:ring-2 focus:ring-[#16381e]/15"
-                        />
-                      </div>
-                    </div>
-                  </div>
+              <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
+                <TextField
+                  label="Adresse e-mail"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="vous@exemple.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                {usePassword && (
+                  <TextField
+                    label="Mot de passe"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
                 )}
-
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  className="mt-2 h-11 w-full gap-2 rounded-2xl bg-[#16381e] text-white hover:bg-[#16381e]/90 font-bold text-sm shadow-md shadow-[#16381e]/20"
-                >
-                  {loading ? (
-                    <span>Traitement en cours...</span>
-                  ) : (
-                    <>
-                      <span>{password ? 'Se connecter' : 'Recevoir le code OTP'}</span>
-                      <ArrowRight className="size-4" />
-                    </>
-                  )}
+                <Button type="submit" disabled={loading || !email.trim()} className={submitClass}>
+                  {loading ? 'Un instant…' : usePassword ? 'Se connecter' : 'Recevoir un code'}
                 </Button>
               </form>
 
-              <div className="flex items-center justify-between text-xs font-semibold text-[#16381e]">
-                <button type="button" onClick={() => setStep('register')} className="underline underline-offset-4">
-                  Créer un compte
+              <div className="mt-2 flex flex-wrap justify-between gap-x-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsePassword(!usePassword)
+                    setPassword('')
+                    setErrorMessage(null)
+                  }}
+                  className={linkClass}
+                >
+                  {usePassword ? 'Recevoir plutôt un code' : 'Utiliser un mot de passe'}
                 </button>
-                <button type="button" onClick={() => setStep('forgot')} className="underline underline-offset-4">
-                  Mot de passe oublié ?
-                </button>
+                {usePassword && (
+                  <button type="button" onClick={() => goTo('forgot')} className={linkClass}>
+                    Mot de passe oublié
+                  </button>
+                )}
               </div>
 
-              <p className="text-center text-[11px] text-muted-foreground flex items-center justify-center gap-1">
-                <ShieldCheck className="size-3.5 text-[#c5a059]" />
-                Vos données sont chiffrées & sécurisées selon la politique MBIYO.
+              {googleClientId && (
+                <>
+                  <p className="my-4 flex items-center gap-4 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+                    ou
+                  </p>
+                  <GoogleLoginButton disabled={loading} onToken={handleGoogleToken} onError={setErrorMessage} />
+                </>
+              )}
+
+              <p className="mt-6 border-t border-border pt-4 text-center text-[15px] text-muted-foreground">
+                Pas encore de compte ?{' '}
+                <button type="button" onClick={() => goTo('register')} className={linkClass}>
+                  Créer un compte
+                </button>
               </p>
-            </div>
+            </>
           )}
 
           {step === 'otp' && (
-            <form onSubmit={handleVerifyOtp} className="flex flex-col gap-5 py-2">
-              <div className="text-center">
-                <h3 className="font-display text-lg font-bold text-[#16381e]">Code de sécurité envoyé</h3>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Saisissez le code à 6 chiffres transmis à{' '}
-                  <span className="font-bold text-foreground">
-                    {method === 'email' ? email : `${countryCode} ${phone}`}
-                  </span>
-                </p>
-              </div>
-
-              <div className="flex justify-center gap-2">
-                {otpCode.map((digit, idx) => (
-                  <input
-                    key={idx}
-                    type="text"
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => {
-                      const val = e.target.value
-                      const next = [...otpCode]
-                      next[idx] = val
-                      setOtpCode(next)
-                      if (val && e.target.nextElementSibling) {
-                        ;(e.target.nextElementSibling as HTMLInputElement).focus()
-                      }
-                    }}
-                    className="size-11 rounded-xl border border-border/90 text-center font-display text-lg font-bold text-[#16381e] focus:border-[#16381e] focus:ring-2 focus:ring-[#16381e]/20 outline-none"
-                  />
-                ))}
-              </div>
-
-              <Button
-                type="submit"
-                disabled={loading}
-                className="h-11 w-full rounded-2xl bg-[#16381e] text-white hover:bg-[#16381e]/90 font-bold text-sm"
-              >
-                {loading ? 'Vérification...' : 'Valider & Accéder à MBIYO'}
+            <form onSubmit={handleVerifyOtp}>
+              <label htmlFor="code-connexion" className="block text-center text-[15px] text-muted-foreground">
+                Saisissez le code à six chiffres envoyé à <strong className="block font-semibold text-foreground">{email.trim()}</strong>
+              </label>
+              <CodeInput id="code-connexion" value={code} onChange={setCode} />
+              <Button type="submit" disabled={loading || code.length < CODE_LENGTH} className={submitClass}>
+                {loading ? 'Vérification…' : 'Valider le code'}
               </Button>
-
-              <button
-                type="button"
-                onClick={() => setStep('input')}
-                className="text-center text-xs font-semibold text-muted-foreground hover:text-foreground underline"
-              >
-                Changer de méthode de connexion
-              </button>
+              <p className="mt-4 text-center text-[15px] text-muted-foreground">
+                Rien reçu ? Regardez dans vos courriers indésirables.
+              </p>
+              <div className="flex flex-wrap justify-center gap-x-6">
+                <button type="button" disabled={wait > 0 || loading} onClick={sendCode} className={linkClass}>
+                  {wait > 0 ? `Renvoyer dans ${wait} s` : 'Renvoyer un code'}
+                </button>
+                <button type="button" onClick={back} className={linkClass}>
+                  Changer d’adresse
+                </button>
+              </div>
             </form>
           )}
 
           {step === 'success' && (
-            <div className="flex flex-col items-center justify-center gap-3 py-6 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-[#16381e]/10 text-[#16381e]">
-                <CheckCircle2 className="size-8 text-[#c5a059]" />
-              </div>
-              <h3 className="font-display text-xl font-extrabold text-[#16381e]">
-                Connexion Réussie !
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Bienvenue {user?.name ? `${user.name}` : ''} sur votre espace MBIYO REAL-ESTATE.
+            <div role="status" className="flex flex-col items-center py-6 text-center">
+              <span className="flex size-14 items-center justify-center rounded-full bg-primary text-accent">
+                <Check className="size-7" aria-hidden="true" />
+              </span>
+              <p className="mt-4 font-display text-2xl font-semibold tracking-tight">
+                {user?.name ? `Bonjour ${user.name}` : 'Vous êtes connecté'}
               </p>
             </div>
           )}
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Un seul champ sous six cases : coller le code ou le remplir automatiquement fonctionne. */
+function CodeInput({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="group relative mx-auto my-6 w-fit">
+      <div className="flex gap-2" aria-hidden="true">
+        {Array.from({ length: CODE_LENGTH }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              'flex h-14 w-11 items-center justify-center rounded-xl border text-xl font-semibold text-foreground sm:w-12',
+              i < value.length ? 'border-primary' : 'border-input',
+              i === Math.min(value.length, CODE_LENGTH - 1) && 'group-focus-within:border-primary group-focus-within:ring-3 group-focus-within:ring-ring/25',
+            )}
+          >
+            {value[i]}
+          </span>
+        ))}
+      </div>
+      <input
+        id={id}
+        autoFocus
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        value={value}
+        onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
+        className="absolute inset-0 size-full cursor-text bg-transparent text-transparent caret-transparent opacity-0 outline-none"
+      />
+    </div>
   )
 }

@@ -64,6 +64,10 @@ export interface CreateBookingPayload {
 export interface BookingData {
   id: string
   booking_reference: string
+  property_id?: string
+  client_id?: string
+  owner_id?: string
+  guest_count?: number
   status: BookingStatus
   expires_at?: string | null
   check_in_date: string

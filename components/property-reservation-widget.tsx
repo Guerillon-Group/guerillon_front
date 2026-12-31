@@ -1,240 +1,215 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import Image from 'next/image'
-import { BadgeCheck, Bath, BedDouble, Calculator, Calendar, HelpCircle, Home, Mail, Maximize, MessageCircle, Phone, ShieldCheck, Sparkles, Star } from 'lucide-react'
+import { useId, useState } from 'react'
+import Link from 'next/link'
+import { Calculator, CalendarDays, Minus, Plus } from 'lucide-react'
 
+import { useStay } from '@/components/property/stay-context'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { formatPrice, hasReviews, listingReference, type Listing } from '@/lib/properties'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { money, plural } from '@/lib/dashboard'
+import { listingReference, priceParts, type Listing } from '@/lib/properties'
+import { formatDay, MAX_GUESTS, nightsBetween, stayQuery } from '@/lib/stay'
+
+const cardClass = 'scroll-mt-40 rounded-3xl bg-card p-5 shadow-[0_2px_20px_rgba(22,56,30,0.12)] sm:p-6'
+const actionClass = 'h-12 w-full rounded-xl text-base font-semibold'
 
 export function PropertyReservationWidget({ listing }: { listing: Listing }) {
-  const router = useRouter()
-  // Numéro de l'agent ou du propriétaire, sinon celui de l'agence s'il est configuré.
-  const phone = listing.agent?.phone || process.env.NEXT_PUBLIC_CONTACT_PHONE
-  const phoneDigits = phone?.replace(/\D/g, '')
-  const [calcOpen, setCalcOpen] = useState(false)
-  const [deposit, setDeposit] = useState(20)
-  const [years, setYears] = useState(15)
-  const rate = 8.5 // 8.5% annual rate
-
-  const isRental = listing.status === 'À louer' || listing.period === 'mois' || Boolean(listing.period)
-  const price = listing.price || 0
-  const loanAmount = price * (1 - deposit / 100)
-  const monthlyRate = rate / 100 / 12
-  const totalMonths = years * 12
-  const monthlyPayment =
-    loanAmount > 0
-      ? Math.round((loanAmount * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -totalMonths)))
-      : 0
-
   return (
-    <aside id="reserver" className="flex flex-col gap-6 scroll-mt-40 lg:sticky lg:top-36 lg:self-start">
-      {/* Top Box: Price & Main Action */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-6 shadow-xl shadow-black/5">
-        {/* Top Tag Badge */}
-        {listing.verified && (
-          <div className="mb-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary uppercase tracking-wider">
-              <ShieldCheck className="size-3.5" />
-              Titre vérifié MBIYO
-            </span>
-          </div>
-        )}
-
-        {/* Title / Reference */}
-        <p className="text-xs font-medium text-muted-foreground">
-          Réf : <span className="font-semibold text-foreground">{listingReference(listing)}</span>
-        </p>
-
-        {/* Grille Aperçu Caractéristiques (Style Kia / Auto Detail) */}
-        <div className="mt-3.5 grid grid-cols-2 gap-2 text-xs text-muted-foreground bg-secondary/30 p-3 rounded-2xl border border-border/40">
-          {(listing.year || listing.constructionYear) && (
-            <div className="flex items-center gap-2">
-              <Calendar className="size-3.5 text-primary shrink-0" />
-              <span className="font-semibold text-foreground">{listing.year || listing.constructionYear}</span>
-            </div>
-          )}
-          <div className="flex items-center gap-2 truncate">
-            <Home className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground truncate">{listing.type}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Maximize className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground">{listing.surface > 0 ? `${listing.surface} m²` : 'Non spécifié'}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <BedDouble className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground">{listing.beds > 0 ? `${listing.beds} ch.` : 'Standard'}</span>
-          </div>
-        </div>
-
-        {/* Price Display Box */}
-        <div className="mt-3 rounded-2xl bg-secondary/50 p-4 border border-border/60">
-          <div className="flex items-baseline justify-between">
-            <span className="font-display text-3xl font-extrabold text-foreground tracking-tight">
-              {formatPrice(listing)}
-            </span>
-          </div>
-
-          <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground border-t border-border/40 pt-2">
-            <span>Prix hors frais de notaire</span>
-            {hasReviews(listing) && (
-              <span className="flex items-center gap-1 font-semibold text-foreground">
-                <Star className="size-3.5 fill-amber-400 text-amber-400" />
-                {listing.rating.toFixed(1)} ({listing.reviews} avis)
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Primary & Secondary Action Stack */}
-        <div className="mt-5 flex flex-col gap-2.5">
-          <Button
-            onClick={() => router.push(`/biens/${listing.slug}/reservation`)}
-            className="h-12 w-full rounded-2xl text-xs font-bold uppercase tracking-wider shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] bg-primary text-primary-foreground"
-          >
-            {isRental ? 'Réserver' : 'Demander le dossier complet'}
-          </Button>
-
-          {/* Calculator Modal Trigger */}
-          <Dialog open={calcOpen} onOpenChange={setCalcOpen}>
-            <DialogTrigger
-              render={
-                <Button
-                  variant="outline"
-                  className="h-11 w-full rounded-2xl text-xs font-bold uppercase tracking-wider border-border/80 text-foreground hover:bg-secondary"
-                >
-                  <Calculator className="mr-2 size-4 text-primary" />
-                  Calculateur de crédit
-                </Button>
-              }
-            />
-            <DialogContent className="sm:max-w-[440px] rounded-3xl p-6">
-              <DialogHeader>
-                <DialogTitle className="font-display text-xl font-bold text-foreground">
-                  Simulateur de financement
-                </DialogTitle>
-              </DialogHeader>
-
-              <div className="mt-4 flex flex-col gap-4 text-sm">
-                <div>
-                  <label className="text-xs font-semibold text-muted-foreground">Apport personnel ({deposit}%)</label>
-                  <input
-                    type="range"
-                    min="5"
-                    max="50"
-                    value={deposit}
-                    onChange={(e) => setDeposit(Number(e.target.value))}
-                    className="w-full mt-2 accent-primary"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-muted-foreground">Durée de l&apos;emprunt ({years} ans)</label>
-                  <input
-                    type="range"
-                    min="5"
-                    max="30"
-                    value={years}
-                    onChange={(e) => setYears(Number(e.target.value))}
-                    className="w-full mt-2 accent-primary"
-                  />
-                </div>
-
-                <div className="mt-2 rounded-2xl bg-secondary/80 p-4 text-center">
-                  <p className="text-xs text-muted-foreground">Mensualité estimée</p>
-                  <p className="font-display text-2xl font-bold text-primary mt-1">{monthlyPayment} $/mois</p>
-                  <p className="text-[11px] text-muted-foreground mt-1">Taux d&apos;intérêt estimé : 8,5% / an</p>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          <p className="text-center text-[11px] text-muted-foreground">
-            Aucun engagement ni frais requis avant la signature officielle.
-          </p>
-        </div>
-      </div>
-
-      {/* Bottom Box: Agent Contact Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-6 shadow-lg shadow-black/5">
-        <div className="flex items-center gap-2 font-display text-lg font-bold text-foreground">
-          <HelpCircle className="size-5 text-primary" />
-          Une question ?
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Notre agent spécialisé est à votre disposition pour cette propriété.
-        </p>
-
-        {/* Agent Info */}
-        <div className="mt-5 flex items-center gap-3.5 border-t border-border/60 pt-4">
-          <Image
-            src={listing.agent?.avatar || '/placeholder.svg'}
-            alt={`Portrait de ${listing.agent?.name}`}
-            width={96}
-            height={96}
-            className="size-14 rounded-2xl object-cover ring-2 ring-border/80 shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-display text-base font-bold text-foreground">{listing.agent?.name}</p>
-            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <BadgeCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />
-              {listing.agent?.role || 'Agent immobilier'}
-            </p>
-            <p className="text-[11px] text-muted-foreground">{listing.agent?.agency || 'MBIYO Real Estate'}</p>
-          </div>
-        </div>
-
-        {/* Contact Links Stack */}
-        <div className="mt-4 flex flex-col gap-2 border-t border-border/60 pt-4 text-xs text-muted-foreground">
-          {phone && (
-            <a
-              href={`tel:${phone.replace(/[^\d+]/g, '')}`}
-              className="flex items-center gap-2.5 font-medium hover:text-foreground transition-colors"
-            >
-              <Phone className="size-4 text-primary shrink-0" />
-              {phone}
-            </a>
-          )}
-          <a
-            href="mailto:contact@mbiyo-realestate.com"
-            className="flex items-center gap-2.5 font-medium hover:text-foreground transition-colors truncate"
-          >
-            <Mail className="size-4 text-primary shrink-0" />
-            contact@mbiyo-realestate.com
-          </a>
-        </div>
-
-        {/* Action Buttons */}
-        {phone && (
-        <div className="mt-5 flex gap-2">
-          <Button
-            nativeButton={false}
-            render={
-              <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} />
-            }
-            variant="outline"
-            className="h-10 flex-1 rounded-xl text-xs font-semibold border-border"
-          >
-            <Phone className="mr-1.5 size-3.5 text-primary" />
-            Appeler
-          </Button>
-          <Button
-            nativeButton={false}
-            render={
-              <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noopener noreferrer" />
-            }
-            className="h-10 flex-1 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
-          >
-            <MessageCircle className="mr-1.5 size-3.5" />
-            WhatsApp
-          </Button>
-        </div>
-        )}
-      </div>
+    <aside id="reserver" aria-label="Réserver ce bien" className="scroll-mt-40 lg:sticky lg:top-40">
+      {listing.status === 'À louer' ? <StayCard listing={listing} /> : <PurchaseCard listing={listing} />}
     </aside>
   )
 }
 
+function Price({ listing }: { listing: Listing }) {
+  const night = listing.status === 'À louer' ? listing.pricing?.night : 0
+  const price = priceParts(listing)
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-2 text-foreground">
+      <span className="font-display text-[28px] leading-tight font-semibold tracking-tight">{night ? money(night) : price.main}</span>
+      {night ? 'par nuit' : price.unit && 'par mois'}
+    </p>
+  )
+}
+
+function StayCard({ listing }: { listing: Listing }) {
+  const { checkIn, checkOut, guests, setGuests } = useStay()
+  const nights = nightsBetween(checkIn, checkOut)
+  const { pricing } = listing
+  const lines = [
+    pricing?.night && { label: 'Loyer mensuel affiché', value: money(listing.price) },
+    nights > 0 && { label: 'Durée', value: plural(nights, 'nuit') },
+    pricing?.cleaning && { label: 'Frais de ménage', value: money(pricing.cleaning) },
+    pricing?.deposit && { label: 'Dépôt de garantie', value: money(pricing.deposit) },
+  ].filter((line) => typeof line === 'object')
+
+  return (
+    <div className={cardClass}>
+      <Price listing={listing} />
+
+      <div className="mt-5 rounded-3xl border border-input p-4">
+        <div className="grid grid-cols-2 divide-x divide-border">
+          <DateLink label="Arrivée" value={checkIn} />
+          <DateLink label="Départ" value={checkOut} className="pl-4" />
+        </div>
+        <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+          <span id="voyageurs" className="text-base font-semibold text-foreground">
+            Voyageurs
+          </span>
+          <div role="group" aria-labelledby="voyageurs" className="flex items-center gap-2">
+            <StepButton label="Un voyageur de moins" disabled={guests <= 1} onClick={() => setGuests(guests - 1)}>
+              <Minus className="size-4" aria-hidden="true" />
+            </StepButton>
+            <output className="w-7 text-center font-semibold tabular-nums">{guests}</output>
+            <StepButton label="Un voyageur de plus" disabled={guests >= MAX_GUESTS} onClick={() => setGuests(guests + 1)}>
+              <Plus className="size-4" aria-hidden="true" />
+            </StepButton>
+          </div>
+        </div>
+      </div>
+
+      {lines.length > 0 && <Lines lines={lines} />}
+
+      <div className="mt-5 flex items-baseline justify-between gap-4 border-t border-border pt-4">
+        <span className="font-semibold text-foreground">Total</span>
+        <span className="text-right text-[15px] text-muted-foreground">Calculé à l’étape suivante</span>
+      </div>
+
+      <Button
+        nativeButton={false}
+        render={<Link href={`/biens/${listing.slug}/reservation${stayQuery({ checkIn, checkOut, guests })}`} />}
+        className={`mt-4 ${actionClass}`}
+      >
+        Réserver
+      </Button>
+    </div>
+  )
+}
+
+function PurchaseCard({ listing }: { listing: Listing }) {
+  const { hint } = priceParts(listing)
+  return (
+    <div className={cardClass}>
+      <Price listing={listing} />
+      <Lines
+        lines={[
+          ...(hint ? [{ label: 'Prix au mètre carré', value: hint.replace(' le m²', '') }] : []),
+          { label: 'Frais de notaire', value: 'En plus' },
+          { label: 'Référence', value: listingReference(listing) },
+        ]}
+      />
+      <Button
+        nativeButton={false}
+        render={<Link href={`/biens/${listing.slug}/reservation`} />}
+        className={`mt-6 ${actionClass}`}
+      >
+        Faire une offre
+      </Button>
+      <LoanSimulator price={listing.price} />
+    </div>
+  )
+}
+
+function Lines({ lines }: { lines: { label: string; value: string }[] }) {
+  return (
+    <dl className="mt-5 grid gap-2.5 text-[15px]">
+      {lines.map((line) => (
+        <div key={line.label} className="flex justify-between gap-4">
+          <dt className="text-muted-foreground">{line.label}</dt>
+          <dd className="text-right font-semibold text-foreground">{line.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function DateLink({ label, value, className }: { label: string; value: string; className?: string }) {
+  return (
+    <a
+      href="#calendrier"
+      className={`rounded-lg outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 ${className ?? ''}`}
+    >
+      <span className="flex items-center gap-2 font-medium text-foreground">
+        <CalendarDays className="size-5 text-primary" strokeWidth={1.75} aria-hidden="true" />
+        {label}
+      </span>
+      <span className="mt-1 block text-[15px] text-muted-foreground">{value ? formatDay(value) : 'Choisir'}</span>
+    </a>
+  )
+}
+
+function StepButton({ label, ...props }: { label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className="flex size-10 cursor-pointer items-center justify-center rounded-full border border-input text-primary outline-none enabled:hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-default disabled:opacity-35"
+      {...props}
+    />
+  )
+}
+
+const RATE = 8.5
+
+function LoanSimulator({ price }: { price: number }) {
+  const [deposit, setDeposit] = useState(20)
+  const [years, setYears] = useState(15)
+  const loan = price * (1 - deposit / 100)
+  const monthly = RATE / 100 / 12
+  const payment = loan > 0 ? Math.round((loan * monthly) / (1 - Math.pow(1 + monthly, -years * 12))) : 0
+
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button variant="outline" className={`mt-3 gap-2 border-primary bg-card text-primary ${actionClass}`}>
+            <Calculator className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            Simuler un crédit
+          </Button>
+        }
+      />
+      <DialogContent className="z-[1200] rounded-3xl p-6 sm:max-w-[440px] sm:p-8">
+        <DialogTitle className="pr-8 font-display text-2xl font-semibold tracking-tight text-primary">
+          Simuler un crédit
+        </DialogTitle>
+        <DialogDescription className="text-[15px]">
+          Pour un bien à {money(price)}, au taux indicatif de 8,5 % par an.
+        </DialogDescription>
+        <Range label="Apport" display={`${deposit} %, soit ${money(Math.round((price * deposit) / 100))}`} min={5} max={50} value={deposit} onChange={setDeposit} />
+        <Range label="Durée" display={`${years} ans`} min={5} max={30} value={years} onChange={setYears} />
+        <p className="mt-2 border-t border-border pt-5 text-[15px] text-muted-foreground" role="status">
+          Vous paieriez environ
+          <span className="block font-display text-3xl font-semibold tracking-tight text-foreground">{money(payment)} par mois</span>
+        </p>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Range({
+  label,
+  display,
+  onChange,
+  ...props
+}: { label: string; display: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+  const id = useId()
+  return (
+    <div className="mt-2">
+      <div className="flex justify-between text-[15px]">
+        <label htmlFor={id} className="font-semibold text-foreground">
+          {label}
+        </label>
+        <span className="text-muted-foreground">{display}</span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        aria-valuetext={display}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="mt-3 h-6 w-full cursor-pointer accent-primary"
+        {...props}
+      />
+    </div>
+  )
+}

@@ -30,7 +30,7 @@ function personName(person?: DashboardPerson | null) {
   return person?.name || [person?.firstname, person?.lastname].filter(Boolean).join(' ')
 }
 
-const bookingStatus: Record<string, [string, Tone]> = {
+export const bookingStatus: Record<string, [string, Tone]> = {
   pending: ['En attente', 'waiting'],
   confirmed: ['Confirmée', 'done'],
   checked_in: ['Séjour en cours', 'done'],
@@ -56,6 +56,8 @@ export type Operation = {
   kind: 'booking' | 'sale'
   title: string
   slug?: string
+  /** Page de détail, pour les réservations. */
+  href?: string
   detail: string
   amount: string
   status: string
@@ -73,6 +75,7 @@ export function toOperations(bookings: DashboardBooking[] = [], sales: Dashboard
       return {
         id: `booking-${item.id}`,
         kind: 'booking',
+        href: `/reservations/${item.id}`,
         title: item.property?.title || 'Bien retiré',
         slug: item.property?.slug,
         detail: person ? `${dates}, ${buyer ? 'chez' : 'par'} ${person}` : dates,

@@ -29,6 +29,7 @@ const columns = [
   {
     title: 'À propos',
     links: [
+      { label: 'Aide', href: '/aide' },
       { label: 'Nos engagements', href: '/#confiance' },
       { label: 'Nous écrire', href: 'mailto:contact@mbiyo-realestate.com' },
     ],

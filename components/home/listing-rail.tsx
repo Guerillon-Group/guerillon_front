@@ -8,7 +8,16 @@ import type { Listing } from '@/lib/properties'
 import { cn } from '@/lib/utils'
 
 /** Bandeau teinté avec une rangée de cartes à faire défiler. */
-export function ListingRail({ title, items }: { title: string; items: Listing[] }) {
+export function ListingRail({
+  title,
+  items,
+  plain = false,
+}: {
+  title: string
+  items: Listing[]
+  /** Sans bandeau teinté. */
+  plain?: boolean
+}) {
   const scroller = useRef<HTMLUListElement>(null)
   const [edge, setEdge] = useState({ start: true, end: true })
 
@@ -34,7 +43,7 @@ export function ListingRail({ title, items }: { title: string; items: Listing[] 
   }
 
   return (
-    <section className="mt-16 bg-secondary py-14 md:mt-20 md:py-20">
+    <section className={plain ? 'mt-16 md:mt-24' : 'mt-16 bg-secondary py-14 md:mt-20 md:py-20'}>
       <div className="mx-auto w-full max-w-[1280px] px-4 md:px-6">
         <div className="flex items-center justify-between gap-6">
           <h2 className="font-display text-[28px] leading-tight font-semibold tracking-tight text-foreground md:text-[40px]">

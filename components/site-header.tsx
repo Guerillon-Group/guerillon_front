@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Building2, LayoutDashboard, LogIn, LogOut, Map as MapIcon, Menu, Plus, User } from 'lucide-react'
+import { Building2, CircleHelp, Heart, LayoutDashboard, LogIn, LogOut, Map as MapIcon, Menu, Plus, User } from 'lucide-react'
 
 import { AuthModal } from '@/components/auth/auth-modal'
 import { CreateAgencyModal } from '@/components/agency/create-agency-modal'
@@ -178,6 +178,14 @@ export function SiteHeader() {
                   <Link href="/carte" onClick={() => setMenuOpen(false)} className={menuItemClass}>
                     <MapIcon className="size-4" aria-hidden="true" />
                     Explorer la carte
+                  </Link>
+                  <Link href="/favoris" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                    <Heart className="size-4" aria-hidden="true" />
+                    Mes favoris
+                  </Link>
+                  <Link href="/aide" onClick={() => setMenuOpen(false)} className={menuItemClass}>
+                    <CircleHelp className="size-4" aria-hidden="true" />
+                    Aide
                   </Link>
                   {signedIn && (
                     <button

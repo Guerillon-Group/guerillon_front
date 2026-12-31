@@ -62,7 +62,7 @@ function LoginButton({ disabled, onToken, onError, ready }: GoogleLoginButtonPro
         login()
       }}
       disabled={disabled || pending || !ready}
-      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-border/80 bg-white px-4 py-3 text-sm font-semibold text-foreground transition-all hover:bg-secondary/60 hover:shadow-xs active:scale-[0.99] disabled:opacity-50"
+      className="flex w-full items-center justify-center gap-3 h-12 cursor-pointer rounded-xl border border-input bg-card px-4 text-base font-semibold text-foreground outline-none transition-colors hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
     >
       <svg className="size-5 shrink-0" aria-hidden="true" viewBox="0 0 24 24">
         <path

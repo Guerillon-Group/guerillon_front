@@ -116,6 +116,7 @@ export function FormDialog({
   submitLabel,
   pendingLabel,
   destructive,
+  closeLabel = 'Annuler',
   onSubmit,
   onClose,
   children,
@@ -125,6 +126,7 @@ export function FormDialog({
   submitLabel: string
   pendingLabel: string
   destructive?: boolean
+  closeLabel?: string
   onSubmit: () => Promise<unknown>
   onClose: () => void
   children?: React.ReactNode
@@ -179,7 +181,7 @@ export function FormDialog({
             </div>
             <div className="flex justify-end gap-3 border-t border-border px-5 py-4 sm:px-8">
               <Button type="button" variant="ghost" className="h-11 rounded-xl px-4 text-[15px]" disabled={pending} onClick={onClose}>
-                Annuler
+                {closeLabel}
               </Button>
               <Button
                 type="submit"
