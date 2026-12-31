@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { Layers, Loader2, Locate, MapPin, Minus, Navigation, Plus, Search, X } from 'lucide-react'
 
+import { TILE_LAYERS, type MapTileStyle } from '@/lib/map-tiles'
 import { shortPrice, type Listing } from '@/lib/properties'
 import { osmService, type OsmSearchResult } from '@/services/osm.service'
 
@@ -16,31 +17,6 @@ type Props = {
   fitOnChange?: boolean
   onSelect?: (slug: string) => void
   className?: string
-}
-
-type MapTileStyle = 'osm' | 'light' | 'satellite' | 'dark'
-
-const TILE_LAYERS: Record<MapTileStyle, { label: string; url: string; attribution: string }> = {
-  osm: {
-    label: 'OpenStreetMap',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-  },
-  light: {
-    label: 'Voyager',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-  },
-  satellite: {
-    label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri &mdash; OpenStreetMap',
-  },
-  dark: {
-    label: 'Sombre',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-  },
 }
 
 function spread(listings: Listing[]) {
@@ -366,6 +342,7 @@ export default function PropertyMap({
           <button
             key={mode}
             type="button"
+            aria-pressed={tileStyle === mode}
             onClick={() => setTileStyle(mode)}
             className={`rounded-full px-3 py-1 text-xs font-semibold capitalize transition-all duration-200 ${
               tileStyle === mode
